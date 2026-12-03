@@ -1,0 +1,77 @@
+import time
+import logging
+import httpx
+from datetime import datetime, timezone
+from apscheduler.schedulers.background import BackgroundScheduler
+
+from .database import SessionLocal
+from .models import MonitoredAPI, CheckResult
+
+logger = logging.getLogger("apiwatch.checker")
+scheduler = BackgroundScheduler()
+
+# api_id -> last check time (monotonic seconds)
+_last_run = {}
+
+
+def check_one(api: MonitoredAPI) -> CheckResult:
+    start = time.perf_counter()
+    status_code = None
+    success = False
+    error = None
+    try:
+        with httpx.Client(timeout=10.0, follow_redirects=True) as client:
+            resp = client.request(api.method, api.url, headers=api.headers or {})
+        status_code = resp.status_code
+        success = 200 <= status_code < 400
+        if not success:
+            error = f"HTTP {status_code}"
+    except httpx.TimeoutException:
+        error = "Timeout"
+    except httpx.RequestError as e:
+        error = f"{type(e).__name__}: {e}"
+    elapsed_ms = (time.perf_counter() - start) * 1000
+
+    return CheckResult(
+        time=datetime.now(timezone.utc),
+        api_id=api.id,
+        status_code=status_code,
+        response_time_ms=round(elapsed_ms, 2),
+        success=success,
+        error_message=error,
+    )
+
+
+def run_due_checks():
+    """Runs every 5 seconds; checks only APIs whose interval has elapsed."""
+    db = SessionLocal()
+    try:
+        apis = db.query(MonitoredAPI).filter(MonitoredAPI.is_active.is_(True)).all()
+        now = time.monotonic()
+        for api in apis:
+            last = _last_run.get(api.id, 0)
+            if now - last < api.interval_seconds:
+                continue
+            _last_run[api.id] = now
+            result = check_one(api)
+            db.add(result)
+            db.commit()
+            logger.warning(
+                "Checked %s -> %s, %sms, success=%s",
+                api.name, result.status_code, result.response_time_ms, result.success,
+            )
+    except Exception:
+        db.rollback()
+        logger.exception("Checker loop failed")
+    finally:
+        db.close()
+
+
+def start_scheduler():
+    scheduler.add_job(run_due_checks, "interval", seconds=5,
+                      id="due_checks", max_instances=1, coalesce=True)
+    scheduler.start()
+
+
+def stop_scheduler():
+    scheduler.shutdown(wait=False)

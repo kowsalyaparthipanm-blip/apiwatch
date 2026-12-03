@@ -3,18 +3,25 @@ from sqlalchemy import text
 from .database import engine, Base
 from . import models
 from .routers import apis
+from .checker import start_scheduler, stop_scheduler
 
 app = FastAPI(title="APIWatch")
 app.include_router(apis.router)
 
 
 @app.on_event("startup")
-def init_db():
+def startup():
     Base.metadata.create_all(bind=engine)
     with engine.begin() as conn:
         conn.execute(text(
             "SELECT create_hypertable('check_results', 'time', if_not_exists => TRUE);"
         ))
+    start_scheduler()
+
+
+@app.on_event("shutdown")
+def shutdown():
+    stop_scheduler()
 
 
 @app.get("/")
