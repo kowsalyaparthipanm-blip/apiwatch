@@ -2,11 +2,12 @@ from fastapi import FastAPI
 from sqlalchemy import text
 from .database import engine, Base
 from . import models
-from .routers import apis
+from .routers import apis, metrics
 from .checker import start_scheduler, stop_scheduler
 
 app = FastAPI(title="APIWatch")
 app.include_router(apis.router)
+app.include_router(metrics.router)
 
 
 @app.on_event("startup")
