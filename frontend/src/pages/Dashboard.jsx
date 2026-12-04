@@ -26,7 +26,60 @@ function Stat({ label, value }) {
   )
 }
 
-function ApiCard({ api, metrics }) {
+function AddApiForm({ onAdded }) {
+  const [name, setName] = useState('')
+  const [url, setUrl] = useState('')
+  const [interval, setIntervalSec] = useState(30)
+  const [err, setErr] = useState(null)
+  const [busy, setBusy] = useState(false)
+
+  async function submit(e) {
+    e.preventDefault()
+    setErr(null)
+    setBusy(true)
+    try {
+      const res = await fetch(`${API}/apis`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, url, method: 'GET', interval_seconds: Number(interval) }),
+      })
+      if (!res.ok) throw new Error('Invalid input (URL http:// or https:// la irukkanum, interval >= 10)')
+      setName('')
+      setUrl('')
+      onAdded()
+    } catch (e) {
+      setErr(e.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="bg-white rounded-xl shadow p-4 mb-6 flex flex-wrap gap-3 items-end">
+      <div className="flex flex-col">
+        <label className="text-xs text-gray-500">Name</label>
+        <input required value={name} onChange={(e) => setName(e.target.value)}
+          className="border rounded px-2 py-1" placeholder="My API" />
+      </div>
+      <div className="flex flex-col flex-1 min-w-64">
+        <label className="text-xs text-gray-500">URL</label>
+        <input required value={url} onChange={(e) => setUrl(e.target.value)}
+          className="border rounded px-2 py-1" placeholder="https://example.com/health" />
+      </div>
+      <div className="flex flex-col w-28">
+        <label className="text-xs text-gray-500">Interval (sec)</label>
+        <input type="number" min="10" value={interval} onChange={(e) => setIntervalSec(e.target.value)}
+          className="border rounded px-2 py-1" />
+      </div>
+      <button disabled={busy} className="bg-blue-600 text-white px-4 py-1.5 rounded disabled:opacity-50">
+        {busy ? 'Adding...' : 'Add API'}
+      </button>
+      {err && <p className="text-red-600 text-sm w-full">{err}</p>}
+    </form>
+  )
+}
+
+function ApiCard({ api, metrics, onDelete }) {
   const m = metrics?.['1h']
   const status = getStatus(m)
   const s = STATUS_STYLE[status]
@@ -48,6 +101,9 @@ function ApiCard({ api, metrics }) {
         <Stat label="P95" value={m?.p95_ms != null ? `${Math.round(m.p95_ms)} ms` : null} />
         <Stat label="Checks" value={m?.total_checks} />
       </div>
+      <button onClick={() => onDelete(api)} className="mt-3 text-xs text-red-600 hover:underline">
+        Delete
+      </button>
     </div>
   )
 }
@@ -71,6 +127,12 @@ export default function Dashboard() {
     }
   }
 
+  async function remove(api) {
+    if (!window.confirm(`Delete "${api.name}" and all its data?`)) return
+    await fetch(`${API}/apis/${api.id}`, { method: 'DELETE' })
+    load()
+  }
+
   useEffect(() => {
     load()
     const id = setInterval(load, 10000)
@@ -80,10 +142,11 @@ export default function Dashboard() {
   return (
     <div className="min-h-screen bg-gray-100 p-8">
       <h1 className="text-3xl font-bold mb-6">APIWatch Dashboard</h1>
+      <AddApiForm onAdded={load} />
       {error && <p className="text-red-600 mb-4">Error: {error}</p>}
       <div className="grid gap-4 md:grid-cols-2">
         {apis.map((a) => (
-          <ApiCard key={a.id} api={a} metrics={metrics[a.id]} />
+          <ApiCard key={a.id} api={a} metrics={metrics[a.id]} onDelete={remove} />
         ))}
       </div>
     </div>
