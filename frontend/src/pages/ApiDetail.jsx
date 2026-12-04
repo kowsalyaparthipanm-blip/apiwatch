@@ -3,8 +3,8 @@ import { Link, useParams } from 'react-router-dom'
 import {
   LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid, ResponsiveContainer,
 } from 'recharts'
+import { apiFetch } from '../lib/api'
 
-const API = 'http://localhost:8000'
 const RANGES = [
   { label: '1h', hours: 1 },
   { label: '6h', hours: 6 },
@@ -19,15 +19,15 @@ export default function ApiDetail() {
   const [hours, setHours] = useState(1)
 
   useEffect(() => {
-    fetch(`${API}/apis/${id}`).then((r) => r.json()).then(setApi)
+    apiFetch(`/apis/${id}`).then((r) => r.json()).then(setApi)
   }, [id])
 
   useEffect(() => {
     let alive = true
     const load = () =>
-      fetch(`${API}/apis/${id}/history?hours=${hours}`)
+      apiFetch(`/apis/${id}/history?hours=${hours}`)
         .then((r) => r.json())
-        .then((d) => alive && setHistory(d))
+        .then((d) => alive && Array.isArray(d) && setHistory(d))
     load()
     const t = setInterval(load, 10000)
     return () => { alive = false; clearInterval(t) }

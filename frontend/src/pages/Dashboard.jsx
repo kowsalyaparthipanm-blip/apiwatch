@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
-
-const API = 'http://localhost:8000'
+import { Link, useNavigate } from 'react-router-dom'
+import { apiFetch, clearSession, getRole } from '../lib/api'
 
 function getStatus(m) {
   if (!m || !m.total_checks) return 'nodata'
@@ -38,12 +37,12 @@ function AddApiForm({ onAdded }) {
     setErr(null)
     setBusy(true)
     try {
-      const res = await fetch(`${API}/apis`, {
+      const res = await apiFetch('/apis', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name, url, method: 'GET', interval_seconds: Number(interval) }),
       })
-      if (!res.ok) throw new Error('Invalid input (URL http:// or https:// la irukkanum, interval >= 10)')
+      if (!res.ok) throw new Error('Invalid input: URL must start with http:// or https://, and interval must be at least 10 seconds')
       setName('')
       setUrl('')
       onAdded()
@@ -112,24 +111,36 @@ export default function Dashboard() {
   const [apis, setApis] = useState([])
   const [metrics, setMetrics] = useState({})
   const [error, setError] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const navigate = useNavigate()
+  const email = localStorage.getItem('email')
+  const role = getRole()
+
+  function logout() {
+    clearSession()
+    navigate('/login')
+  }
 
   async function load() {
     try {
-      const list = await fetch(`${API}/apis`).then((r) => r.json())
+      const list = await apiFetch('/apis').then((r) => r.json())
+      if (!Array.isArray(list)) return
       setApis(list)
       const entries = await Promise.all(
-        list.map(async (a) => [a.id, await fetch(`${API}/apis/${a.id}/metrics`).then((r) => r.json())])
+        list.map(async (a) => [a.id, await apiFetch(`/apis/${a.id}/metrics`).then((r) => r.json())])
       )
       setMetrics(Object.fromEntries(entries))
       setError(null)
     } catch (e) {
       setError(e.message)
+    } finally {
+      setLoading(false)
     }
   }
 
   async function remove(api) {
     if (!window.confirm(`Delete "${api.name}" and all its data?`)) return
-    await fetch(`${API}/apis/${api.id}`, { method: 'DELETE' })
+    await apiFetch(`/apis/${api.id}`, { method: 'DELETE' })
     load()
   }
 
@@ -141,9 +152,28 @@ export default function Dashboard() {
 
   return (
     <div className="min-h-screen bg-gray-100 p-8">
-      <h1 className="text-3xl font-bold mb-6">APIWatch Dashboard</h1>
+      <div className="flex items-center justify-between mb-6">
+        <h1 className="text-3xl font-bold">APIWatch Dashboard</h1>
+        <div className="text-sm text-gray-600">
+          {role === 'admin' && (
+            <Link to="/admin" className="mr-3 text-blue-600 hover:underline">Admin Panel</Link>
+          )}
+          {email}
+          {role && <span className="ml-2 text-xs bg-gray-200 rounded px-2 py-0.5">{role}</span>}
+          <button onClick={logout} className="ml-3 text-red-600 hover:underline">Logout</button>
+        </div>
+      </div>
       <AddApiForm onAdded={load} />
       {error && <p className="text-red-600 mb-4">Error: {error}</p>}
+      {loading && (
+        <div className="flex items-center gap-3 text-gray-500 mb-4">
+          <span className="w-4 h-4 border-2 border-gray-400 border-t-transparent rounded-full animate-spin" />
+          Loading your APIs...
+        </div>
+      )}
+      {!loading && apis.length === 0 && !error && (
+        <p className="text-gray-500">No APIs yet. Add your first API above.</p>
+      )}
       <div className="grid gap-4 md:grid-cols-2">
         {apis.map((a) => (
           <ApiCard key={a.id} api={a} metrics={metrics[a.id]} onDelete={remove} />

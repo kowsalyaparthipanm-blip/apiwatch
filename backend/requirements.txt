@@ -5,3 +5,5 @@ psycopg[binary]
 httpx
 apscheduler
 python-dotenv
+PyJWT
+bcrypt

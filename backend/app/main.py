@@ -1,21 +1,29 @@
+import os
+
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
+
 from .database import engine, Base
 from . import models
-from .routers import apis, metrics
+from .routers import apis, metrics, auth, admin
 from .checker import start_scheduler, stop_scheduler
-from fastapi.middleware.cors import CORSMiddleware
-
 
 app = FastAPI(title="APIWatch")
+
+origins = os.getenv("CORS_ORIGINS", "http://localhost:5173").split(",")
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173"],
+    allow_origins=origins,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+app.include_router(auth.router)
 app.include_router(apis.router)
 app.include_router(metrics.router)
+app.include_router(admin.router)
 
 
 @app.on_event("startup")
@@ -24,6 +32,20 @@ def startup():
     with engine.begin() as conn:
         conn.execute(text(
             "SELECT create_hypertable('check_results', 'time', if_not_exists => TRUE);"
+        ))
+        # migration: add user_id to the already-existing table
+        conn.execute(text(
+            "ALTER TABLE monitored_apis "
+            "ADD COLUMN IF NOT EXISTS user_id INTEGER REFERENCES users(id);"
+        ))
+        # migration: role column + make the oldest existing user an admin
+        conn.execute(text(
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS role VARCHAR NOT NULL DEFAULT 'user';"
+        ))
+        conn.execute(text(
+            "UPDATE users SET role = 'admin' "
+            "WHERE id = (SELECT MIN(id) FROM users) "
+            "AND NOT EXISTS (SELECT 1 FROM users WHERE role = 'admin');"
         ))
     start_scheduler()
 
@@ -36,3 +58,8 @@ def shutdown():
 @app.get("/")
 def hello():
     return {"message": "APIWatch is running"}
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok"}

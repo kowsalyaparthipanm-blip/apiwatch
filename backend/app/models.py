@@ -5,6 +5,15 @@ from .database import Base
 def utcnow():
     return datetime.now(timezone.utc)
 
+class User(Base):
+    __tablename__ = "users"
+
+    id = Column(Integer, primary_key=True)
+    email = Column(String, unique=True, nullable=False, index=True)
+    password_hash = Column(String, nullable=False)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+    role = Column(String, nullable=False, default="user", server_default="user")
+
 class MonitoredAPI(Base):
     __tablename__ = "monitored_apis"
 
@@ -16,6 +25,9 @@ class MonitoredAPI(Base):
     interval_seconds = Column(Integer, default=60)
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime(timezone=True), default=utcnow)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    
+
 
 class CheckResult(Base):
     __tablename__ = "check_results"
