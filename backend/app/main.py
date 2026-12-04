@@ -4,8 +4,16 @@ from .database import engine, Base
 from . import models
 from .routers import apis, metrics
 from .checker import start_scheduler, stop_scheduler
+from fastapi.middleware.cors import CORSMiddleware
+
 
 app = FastAPI(title="APIWatch")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 app.include_router(apis.router)
 app.include_router(metrics.router)
 
