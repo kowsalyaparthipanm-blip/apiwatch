@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..models import MonitoredAPI
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 router = APIRouter(prefix="/apis", tags=["metrics"])
 
@@ -45,3 +46,28 @@ def get_metrics(api_id: int, db: Session = Depends(get_db)):
             "p99_ms": _round(row.p99_ms),
         }
     return result
+
+HISTORY = text("""
+    SELECT time, status_code, response_time_ms, success, error_message
+    FROM check_results
+    WHERE api_id = :api_id
+      AND time > now() - CAST(:win AS interval)
+    ORDER BY time ASC
+""")
+
+
+@router.get("/{api_id}/history")
+def get_history(api_id: int, hours: int = Query(1, ge=1, le=168), db: Session = Depends(get_db)):
+    if not db.get(MonitoredAPI, api_id):
+        raise HTTPException(404, "API not found")
+    rows = db.execute(HISTORY, {"api_id": api_id, "win": f"{hours} hours"}).all()
+    return [
+        {
+            "time": r.time.isoformat(),
+            "status_code": r.status_code,
+            "response_time_ms": r.response_time_ms,
+            "success": r.success,
+            "error_message": r.error_message,
+        }
+        for r in rows
+    ]
