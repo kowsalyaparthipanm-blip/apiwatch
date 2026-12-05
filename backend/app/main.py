@@ -6,7 +6,7 @@ from sqlalchemy import text
 
 from .database import engine, Base
 from . import models
-from .routers import apis, metrics, auth, admin
+from .routers import apis, metrics, auth, admin, alerts
 from .checker import start_scheduler, stop_scheduler
 
 app = FastAPI(title="APIWatch")
@@ -24,6 +24,7 @@ app.include_router(auth.router)
 app.include_router(apis.router)
 app.include_router(metrics.router)
 app.include_router(admin.router)
+app.include_router(alerts.router)
 
 
 @app.on_event("startup")

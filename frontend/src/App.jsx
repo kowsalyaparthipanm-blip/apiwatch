@@ -3,6 +3,7 @@ import Dashboard from './pages/Dashboard'
 import ApiDetail from './pages/ApiDetail'
 import Login from './pages/Login'
 import Admin from './pages/Admin'
+import Profile from './pages/Profile'
 import { getToken, getRole } from './lib/api'
 
 function Protected({ children }) {
@@ -20,6 +21,7 @@ export default function App() {
       <Route path="/login" element={<Login />} />
       <Route path="/" element={<Protected><Dashboard /></Protected>} />
       <Route path="/apis/:id" element={<Protected><ApiDetail /></Protected>} />
+      <Route path="/profile" element={<Protected><Profile /></Protected>} />
       <Route path="/admin" element={<AdminOnly><Admin /></AdminOnly>} />
     </Routes>
   )

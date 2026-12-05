@@ -14,7 +14,10 @@ const STATUS_STYLE = {
   degraded: { label: 'Degraded', dot: 'bg-yellow-500', badge: 'bg-yellow-100 text-yellow-700' },
   down: { label: 'Down', dot: 'bg-red-500', badge: 'bg-red-100 text-red-700' },
   nodata: { label: 'No data', dot: 'bg-gray-400', badge: 'bg-gray-200 text-gray-600' },
+  paused: { label: 'Paused', dot: 'bg-gray-400', badge: 'bg-gray-200 text-gray-600' },
 }
+
+const METHODS = ['GET', 'POST', 'HEAD', 'PUT', 'DELETE']
 
 function Stat({ label, value }) {
   return (
@@ -78,12 +81,82 @@ function AddApiForm({ onAdded }) {
   )
 }
 
-function ApiCard({ api, metrics, onDelete }) {
-  const m = metrics?.['1h']
-  const status = getStatus(m)
-  const s = STATUS_STYLE[status]
+function EditForm({ api, onSave, onCancel }) {
+  const [form, setForm] = useState({
+    name: api.name,
+    url: api.url,
+    method: api.method,
+    interval_seconds: api.interval_seconds,
+  })
+  const [err, setErr] = useState(null)
+  const [busy, setBusy] = useState(false)
+
+  async function submit(e) {
+    e.preventDefault()
+    setErr(null)
+    setBusy(true)
+    try {
+      await onSave(api, { ...form, interval_seconds: Number(form.interval_seconds) })
+    } catch (e) {
+      setErr(e.message)
+      setBusy(false)
+    }
+  }
+
   return (
-    <div className="bg-white rounded-xl shadow p-4">
+    <form onSubmit={submit} className="mt-3 border-t pt-3 flex flex-wrap gap-3 items-end">
+      <div className="flex flex-col">
+        <label className="text-xs text-gray-500">Name</label>
+        <input required value={form.name}
+          onChange={(e) => setForm({ ...form, name: e.target.value })}
+          className="border rounded px-2 py-1" />
+      </div>
+      <div className="flex flex-col flex-1 min-w-48">
+        <label className="text-xs text-gray-500">URL</label>
+        <input required value={form.url}
+          onChange={(e) => setForm({ ...form, url: e.target.value })}
+          className="border rounded px-2 py-1" />
+      </div>
+      <div className="flex flex-col">
+        <label className="text-xs text-gray-500">Method</label>
+        <select value={form.method}
+          onChange={(e) => setForm({ ...form, method: e.target.value })}
+          className="border rounded px-2 py-1">
+          {METHODS.map((m) => <option key={m}>{m}</option>)}
+        </select>
+      </div>
+      <div className="flex flex-col w-24">
+        <label className="text-xs text-gray-500">Interval (s)</label>
+        <input type="number" min="10" required value={form.interval_seconds}
+          onChange={(e) => setForm({ ...form, interval_seconds: e.target.value })}
+          className="border rounded px-2 py-1" />
+      </div>
+      <div className="flex gap-2">
+        <button disabled={busy} className="bg-blue-600 text-white px-3 py-1 rounded text-sm disabled:opacity-50">
+          {busy ? 'Saving...' : 'Save'}
+        </button>
+        <button type="button" onClick={onCancel} className="bg-gray-200 px-3 py-1 rounded text-sm">
+          Cancel
+        </button>
+      </div>
+      {err && <p className="text-red-600 text-sm w-full">{err}</p>}
+    </form>
+  )
+}
+
+function ApiCard({ api, metrics, onDelete, onUpdate }) {
+  const [editing, setEditing] = useState(false)
+  const m = metrics?.['1h']
+  const status = api.is_active ? getStatus(m) : 'paused'
+  const s = STATUS_STYLE[status]
+
+  async function save(a, patch) {
+    await onUpdate(a, patch)
+    setEditing(false)
+  }
+
+  return (
+    <div className={`bg-white rounded-xl shadow p-4 ${api.is_active ? '' : 'opacity-75'}`}>
       <div className="flex items-center justify-between mb-1">
         <Link to={`/apis/${api.id}`} className="font-semibold text-lg hover:underline">
           {api.name}
@@ -100,9 +173,21 @@ function ApiCard({ api, metrics, onDelete }) {
         <Stat label="P95" value={m?.p95_ms != null ? `${Math.round(m.p95_ms)} ms` : null} />
         <Stat label="Checks" value={m?.total_checks} />
       </div>
-      <button onClick={() => onDelete(api)} className="mt-3 text-xs text-red-600 hover:underline">
-        Delete
-      </button>
+      <div className="mt-3 flex gap-4 text-xs">
+        <button onClick={() => setEditing(!editing)} className="text-blue-600 hover:underline">
+          Edit
+        </button>
+        <button
+          onClick={() => onUpdate(api, { is_active: !api.is_active })}
+          className="text-yellow-700 hover:underline"
+        >
+          {api.is_active ? 'Pause' : 'Resume'}
+        </button>
+        <button onClick={() => onDelete(api)} className="text-red-600 hover:underline">
+          Delete
+        </button>
+      </div>
+      {editing && <EditForm api={api} onSave={save} onCancel={() => setEditing(false)} />}
     </div>
   )
 }
@@ -144,6 +229,27 @@ export default function Dashboard() {
     load()
   }
 
+  // used for both Edit (name/url/...) and Pause/Resume (is_active)
+  async function update(api, patch) {
+    const res = await apiFetch(`/apis/${api.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    })
+    if (!res.ok) {
+      throw new Error('Could not save: URL must start with http:// or https://, and interval must be at least 10 seconds')
+    }
+    await load()
+  }
+
+  async function togglePause(api, patch) {
+    try {
+      await update(api, patch)
+    } catch (e) {
+      setError(e.message)
+    }
+  }
+
   useEffect(() => {
     load()
     const id = setInterval(load, 10000)
@@ -158,6 +264,7 @@ export default function Dashboard() {
           {role === 'admin' && (
             <Link to="/admin" className="mr-3 text-blue-600 hover:underline">Admin Panel</Link>
           )}
+          <Link to="/profile" className="mr-3 text-blue-600 hover:underline">Profile</Link>
           {email}
           {role && <span className="ml-2 text-xs bg-gray-200 rounded px-2 py-0.5">{role}</span>}
           <button onClick={logout} className="ml-3 text-red-600 hover:underline">Logout</button>
@@ -176,7 +283,15 @@ export default function Dashboard() {
       )}
       <div className="grid gap-4 md:grid-cols-2">
         {apis.map((a) => (
-          <ApiCard key={a.id} api={a} metrics={metrics[a.id]} onDelete={remove} />
+          <ApiCard
+            key={a.id}
+            api={a}
+            metrics={metrics[a.id]}
+            onDelete={remove}
+            onUpdate={(api, patch) =>
+              'is_active' in patch ? togglePause(api, patch) : update(api, patch)
+            }
+          />
         ))}
       </div>
     </div>

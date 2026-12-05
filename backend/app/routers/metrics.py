@@ -1,10 +1,10 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from ..auth import get_current_user
 from ..database import get_db
-from ..models import MonitoredAPI
-from fastapi import APIRouter, Depends, HTTPException, Query
+from ..models import MonitoredAPI, User
 
 router = APIRouter(prefix="/apis", tags=["metrics"])
 
@@ -22,15 +22,30 @@ QUERY = text("""
       AND time > now() - CAST(:win AS interval)
 """)
 
+HISTORY = text("""
+    SELECT time, status_code, response_time_ms, success, error_message
+    FROM check_results
+    WHERE api_id = :api_id
+      AND time > now() - CAST(:win AS interval)
+    ORDER BY time ASC
+""")
+
 
 def _round(v):
     return round(float(v), 2) if v is not None else None
 
 
-@router.get("/{api_id}/metrics")
-def get_metrics(api_id: int, db: Session = Depends(get_db)):
-    if not db.get(MonitoredAPI, api_id):
+def _get_visible(db: Session, api_id: int, user: User) -> MonitoredAPI:
+    api = db.get(MonitoredAPI, api_id)
+    if not api or (api.user_id != user.id and user.role != "admin"):
         raise HTTPException(404, "API not found")
+    return api
+
+
+@router.get("/{api_id}/metrics")
+def get_metrics(api_id: int, db: Session = Depends(get_db),
+                user: User = Depends(get_current_user)):
+    _get_visible(db, api_id, user)
 
     result = {"api_id": api_id}
     for label, interval in WINDOWS.items():
@@ -47,19 +62,12 @@ def get_metrics(api_id: int, db: Session = Depends(get_db)):
         }
     return result
 
-HISTORY = text("""
-    SELECT time, status_code, response_time_ms, success, error_message
-    FROM check_results
-    WHERE api_id = :api_id
-      AND time > now() - CAST(:win AS interval)
-    ORDER BY time ASC
-""")
-
 
 @router.get("/{api_id}/history")
-def get_history(api_id: int, hours: int = Query(1, ge=1, le=168), db: Session = Depends(get_db)):
-    if not db.get(MonitoredAPI, api_id):
-        raise HTTPException(404, "API not found")
+def get_history(api_id: int, hours: int = Query(1, ge=1, le=168),
+                db: Session = Depends(get_db),
+                user: User = Depends(get_current_user)):
+    _get_visible(db, api_id, user)
     rows = db.execute(HISTORY, {"api_id": api_id, "win": f"{hours} hours"}).all()
     return [
         {
@@ -71,3 +79,92 @@ def get_history(api_id: int, hours: int = Query(1, ge=1, le=168), db: Session = 
         }
         for r in rows
     ]
+ANALYSIS_HOURLY = text("""
+    SELECT
+        date_trunc('hour', time) AS bucket,
+        COUNT(*) AS total,
+        COUNT(*) FILTER (WHERE success) AS ok,
+        AVG(response_time_ms) AS avg_ms
+    FROM check_results
+    WHERE api_id = :api_id
+      AND time > now() - CAST(:win AS interval)
+    GROUP BY bucket
+    ORDER BY bucket
+""")
+
+ANALYSIS_CODES = text("""
+    SELECT
+        COALESCE(status_code::text, 'error') AS code,
+        COUNT(*) AS count
+    FROM check_results
+    WHERE api_id = :api_id
+      AND time > now() - CAST(:win AS interval)
+    GROUP BY code
+    ORDER BY count DESC
+""")
+
+ANALYSIS_SUMMARY = text("""
+    SELECT
+        COUNT(*) AS total,
+        COUNT(*) FILTER (WHERE success) AS ok,
+        AVG(response_time_ms) AS avg_ms,
+        MIN(response_time_ms) AS min_ms,
+        MAX(response_time_ms) AS max_ms,
+        percentile_cont(0.50) WITHIN GROUP (ORDER BY response_time_ms) AS p50_ms,
+        percentile_cont(0.95) WITHIN GROUP (ORDER BY response_time_ms) AS p95_ms,
+        percentile_cont(0.99) WITHIN GROUP (ORDER BY response_time_ms) AS p99_ms
+    FROM check_results
+    WHERE api_id = :api_id
+      AND time > now() - CAST(:win AS interval)
+""")
+
+ANALYSIS_ERRORS = text("""
+    SELECT COALESCE(error_message, 'unknown') AS msg, COUNT(*) AS count
+    FROM check_results
+    WHERE api_id = :api_id
+      AND success = false
+      AND time > now() - CAST(:win AS interval)
+    GROUP BY msg
+    ORDER BY count DESC
+    LIMIT 5
+""")
+
+
+@router.get("/{api_id}/analysis")
+def get_analysis(api_id: int, hours: int = Query(24, ge=1, le=168),
+                 db: Session = Depends(get_db),
+                 user: User = Depends(get_current_user)):
+    _get_visible(db, api_id, user)
+    p = {"api_id": api_id, "win": f"{hours} hours"}
+
+    s = db.execute(ANALYSIS_SUMMARY, p).one()
+    total = s.total
+    hourly = db.execute(ANALYSIS_HOURLY, p).all()
+    codes = db.execute(ANALYSIS_CODES, p).all()
+    errors = db.execute(ANALYSIS_ERRORS, p).all()
+
+    return {
+        "hours": hours,
+        "summary": {
+            "total_checks": total,
+            "uptime_percent": round(s.ok / total * 100, 2) if total else None,
+            "error_rate_percent": round((total - s.ok) / total * 100, 2) if total else None,
+            "avg_ms": _round(s.avg_ms),
+            "min_ms": _round(s.min_ms),
+            "max_ms": _round(s.max_ms),
+            "p50_ms": _round(s.p50_ms),
+            "p95_ms": _round(s.p95_ms),
+            "p99_ms": _round(s.p99_ms),
+        },
+        "hourly": [
+            {
+                "time": r.bucket.isoformat(),
+                "uptime_percent": round(r.ok / r.total * 100, 2) if r.total else None,
+                "avg_ms": _round(r.avg_ms),
+                "checks": r.total,
+            }
+            for r in hourly
+        ],
+        "status_codes": [{"code": r.code, "count": r.count} for r in codes],
+        "top_errors": [{"message": r.msg, "count": r.count} for r in errors],
+    }

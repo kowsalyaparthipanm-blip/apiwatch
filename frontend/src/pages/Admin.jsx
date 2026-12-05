@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { apiFetch } from '../lib/api'
+import { apiFetch, getAllIncidents, getAllRules } from '../lib/api'
+import AdminOverview from './AdminOverview'
 
 function RoleBadge({ role }) {
   const style =
@@ -14,9 +15,13 @@ function RoleBadge({ role }) {
   )
 }
 
+const fmt = (d) => (d ? new Date(d).toLocaleString() : '-')
+
 export default function Admin() {
   const [users, setUsers] = useState([])
   const [apis, setApis] = useState([])
+  const [rules, setRules] = useState([])
+  const [incidents, setIncidents] = useState([])
   const [error, setError] = useState(null)
   const [loading, setLoading] = useState(true)
   const me = localStorage.getItem('email')
@@ -37,7 +42,22 @@ export default function Admin() {
     }
   }
 
-  useEffect(() => { load() }, [])
+  async function loadAlerts() {
+    try {
+      const [r, i] = await Promise.all([getAllRules(), getAllIncidents()])
+      setRules(r)
+      setIncidents(i)
+    } catch (e) {
+      setError(e.message)
+    }
+  }
+
+  useEffect(() => {
+    load()
+    loadAlerts()
+    const t = setInterval(loadAlerts, 10000)
+    return () => clearInterval(t)
+  }, [])
 
   async function changeRole(u, role) {
     setError(null)
@@ -56,7 +76,12 @@ export default function Admin() {
     const res = await apiFetch(`/admin/users/${u.id}`, { method: 'DELETE' })
     if (!res.ok) setError((await res.json()).detail)
     load()
+    loadAlerts()
   }
+
+  // api_id -> {name, owner} (from the all-APIs list)
+  const apiMap = Object.fromEntries(apis.map((a) => [a.id, a]))
+  const openCount = incidents.filter((i) => i.status === 'open').length
 
   return (
     <div className="min-h-screen bg-gray-100 p-8">
@@ -64,6 +89,8 @@ export default function Admin() {
       <h1 className="text-3xl font-bold mt-2 mb-6">Admin Panel</h1>
       {error && <p className="text-red-600 mb-4">{error}</p>}
       {loading && <p className="text-gray-500 mb-4">Loading...</p>}
+
+      <AdminOverview />
 
       <div className="bg-white rounded-xl shadow p-4 mb-6 overflow-x-auto">
         <h2 className="font-semibold mb-3">Users ({users.length})</h2>
@@ -103,7 +130,7 @@ export default function Admin() {
         </table>
       </div>
 
-      <div className="bg-white rounded-xl shadow p-4 overflow-x-auto">
+      <div className="bg-white rounded-xl shadow p-4 mb-6 overflow-x-auto">
         <h2 className="font-semibold mb-3">All monitored APIs ({apis.length})</h2>
         <table className="w-full text-sm">
           <thead>
@@ -124,6 +151,101 @@ export default function Admin() {
             ))}
           </tbody>
         </table>
+      </div>
+
+      {/* ---------- ALERTS ---------- */}
+      <div className="bg-white rounded-xl shadow p-4 mb-6 overflow-x-auto">
+        <div className="flex items-center gap-3 mb-3">
+          <h2 className="font-semibold">Incidents ({incidents.length})</h2>
+          {openCount > 0 && (
+            <span className="text-xs font-medium px-2 py-1 rounded-full bg-red-100 text-red-700">
+              {openCount} open
+            </span>
+          )}
+        </div>
+        {incidents.length === 0 ? (
+          <p className="text-sm text-gray-500">No incidents. All good. 👍</p>
+        ) : (
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-left text-gray-500">
+                <th className="py-1">Status</th><th>API</th><th>Owner</th>
+                <th>Reason</th><th>Started</th><th>Resolved</th>
+              </tr>
+            </thead>
+            <tbody>
+              {incidents.map((i) => {
+                const a = apiMap[i.api_id]
+                return (
+                  <tr key={i.id} className="border-t">
+                    <td className="py-2">
+                      <span
+                        className={`px-2 py-0.5 rounded text-xs ${
+                          i.status === 'open'
+                            ? 'bg-red-100 text-red-700'
+                            : 'bg-green-100 text-green-700'
+                        }`}
+                      >
+                        {i.status}
+                      </span>
+                    </td>
+                    <td>
+                      <Link to={`/apis/${i.api_id}`} className="text-blue-600 hover:underline">
+                        {a?.name ?? `API #${i.api_id}`}
+                      </Link>
+                    </td>
+                    <td>{a?.owner ?? '-'}</td>
+                    <td>{i.reason}</td>
+                    <td>{fmt(i.started_at)}</td>
+                    <td>{fmt(i.resolved_at)}</td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      <div className="bg-white rounded-xl shadow p-4 overflow-x-auto">
+        <h2 className="font-semibold mb-3">Alert rules ({rules.length})</h2>
+        {rules.length === 0 ? (
+          <p className="text-sm text-gray-500">No rules.</p>
+        ) : (
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-left text-gray-500">
+                <th className="py-1">API</th><th>Owner</th><th>Rule</th><th>Email</th><th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rules.map((r) => (
+                <tr key={r.id} className="border-t">
+                  <td className="py-2">
+                    <Link to={`/apis/${r.api_id}`} className="text-blue-600 hover:underline">
+                      {r.api_name}
+                    </Link>
+                  </td>
+                  <td>{r.owner}</td>
+                  <td>
+                    {r.rule_type === 'down'
+                      ? `Down: ${r.consecutive} failures in a row`
+                      : `Slow: > ${r.threshold_ms} ms, ${r.consecutive} checks in a row`}
+                  </td>
+                  <td>{r.email_enabled ? 'On' : 'Off'}</td>
+                  <td>
+                    <span
+                      className={`px-2 py-0.5 rounded text-xs ${
+                        r.is_active ? 'bg-green-100 text-green-700' : 'bg-gray-200 text-gray-600'
+                      }`}
+                    >
+                      {r.is_active ? 'Active' : 'Paused'}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
       </div>
     </div>
   )

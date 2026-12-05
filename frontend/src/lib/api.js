@@ -31,6 +31,66 @@ export async function apiFetch(path, options = {}) {
   return res
 }
 
+// ---------- Helpers ----------
+
+async function parse(res) {
+  if (!res.ok) {
+    let msg = `Error ${res.status}`
+    try {
+      const d = await res.json()
+      msg = typeof d.detail === 'string' ? d.detail : JSON.stringify(d.detail)
+    } catch {
+      // ignore
+    }
+    throw new Error(msg)
+  }
+  return res.status === 204 ? null : res.json()
+}
+
+const jsonOpts = (method, body) => ({
+  method,
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(body),
+})
+
+// ---------- Alerts ----------
+
+export const getRules = (apiId) =>
+  apiFetch(`/alerts/rules?api_id=${apiId}`).then(parse)
+
+export const createRule = (data) =>
+  apiFetch('/alerts/rules', jsonOpts('POST', data)).then(parse)
+
+export const toggleRule = (id) =>
+  apiFetch(`/alerts/rules/${id}/toggle`, { method: 'PATCH' }).then(parse)
+
+export const deleteRule = (id) =>
+  apiFetch(`/alerts/rules/${id}`, { method: 'DELETE' }).then(parse)
+
+export const getIncidents = (apiId) =>
+  apiFetch(`/alerts/incidents?api_id=${apiId}`).then(parse)
+
+export const getAllIncidents = () => apiFetch('/alerts/incidents').then(parse)
+export const getAllRules = () => apiFetch('/alerts/admin/rules').then(parse)
+
+// ---------- Profile ----------
+
+export const updateEmail = (email, password) =>
+  apiFetch('/auth/me', jsonOpts('PATCH', { email, password })).then(parse)
+
+export const changePassword = (old_password, new_password) =>
+  apiFetch('/auth/change-password', jsonOpts('POST', { old_password, new_password })).then(parse)
+
+// ---------- Admin stats / reports ----------
+
+export const getAdminStats = () => apiFetch('/admin/stats').then(parse)
+export const getAdminReport = (hours) =>
+  apiFetch(`/admin/reports?hours=${hours}`).then(parse)
+// ---------- Performance analysis ----------
+
+export const getAnalysis = (apiId, hours) =>
+  apiFetch(`/apis/${apiId}/analysis?hours=${hours}`).then(parse)
+
 // Polls /health until the server wakes up (max ~90s)
 export async function pingServer(timeoutMs = 90000) {
   const start = Date.now()

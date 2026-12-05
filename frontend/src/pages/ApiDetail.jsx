@@ -3,7 +3,10 @@ import { Link, useParams } from 'react-router-dom'
 import {
   LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid, ResponsiveContainer,
 } from 'recharts'
-import { apiFetch } from '../lib/api'
+import {
+  apiFetch, getRules, createRule, toggleRule, deleteRule, getIncidents,
+} from '../lib/api'
+import PerformanceAnalysis from '../components/PerformanceAnalysis'
 
 const RANGES = [
   { label: '1h', hours: 1 },
@@ -12,11 +15,21 @@ const RANGES = [
   { label: '7d', hours: 168 },
 ]
 
+const fmt = (d) => (d ? new Date(d).toLocaleString() : '-')
+
 export default function ApiDetail() {
   const { id } = useParams()
   const [api, setApi] = useState(null)
   const [history, setHistory] = useState([])
   const [hours, setHours] = useState(1)
+
+  // alerts
+  const [rules, setRules] = useState([])
+  const [incidents, setIncidents] = useState([])
+  const [form, setForm] = useState({
+    rule_type: 'down', consecutive: 3, threshold_ms: 1000, email_enabled: true,
+  })
+  const [alertError, setAlertError] = useState('')
 
   useEffect(() => {
     apiFetch(`/apis/${id}`).then((r) => r.json()).then(setApi)
@@ -32,6 +45,45 @@ export default function ApiDetail() {
     const t = setInterval(load, 10000)
     return () => { alive = false; clearInterval(t) }
   }, [id, hours])
+
+  const loadRules = () =>
+    getRules(id).then(setRules).catch((e) => setAlertError(e.message))
+  const loadIncidents = () =>
+    getIncidents(id).then(setIncidents).catch(() => {})
+
+  useEffect(() => {
+    loadRules()
+    loadIncidents()
+    const t = setInterval(loadIncidents, 10000)
+    return () => clearInterval(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id])
+
+  const onAdd = async (e) => {
+    e.preventDefault()
+    setAlertError('')
+    try {
+      await createRule({
+        api_id: Number(id),
+        rule_type: form.rule_type,
+        consecutive: Number(form.consecutive),
+        threshold_ms: form.rule_type === 'slow' ? Number(form.threshold_ms) : null,
+        email_enabled: form.email_enabled,
+      })
+      loadRules()
+    } catch (err) {
+      setAlertError(err.message)
+    }
+  }
+
+  const onToggle = async (ruleId) => {
+    try { await toggleRule(ruleId); loadRules() } catch (e) { setAlertError(e.message) }
+  }
+
+  const onDelete = async (ruleId) => {
+    if (!window.confirm('Delete this rule?')) return
+    try { await deleteRule(ruleId); loadRules() } catch (e) { setAlertError(e.message) }
+  }
 
   const data = history.map((h) => ({
     ...h,
@@ -73,6 +125,144 @@ export default function ApiDetail() {
             </LineChart>
           </ResponsiveContainer>
         </div>
+      </div>
+
+      {/* ---------- PERFORMANCE ANALYSIS ---------- */}
+      <PerformanceAnalysis apiId={id} />
+
+      {/* ---------- ALERTS ---------- */}
+      <div className="bg-white rounded-xl shadow p-4 mb-6">
+        <h2 className="font-semibold mb-3">Alert rules</h2>
+
+        {alertError && (
+          <p className="mb-3 rounded bg-red-50 px-3 py-2 text-sm text-red-600">{alertError}</p>
+        )}
+
+        <form onSubmit={onAdd} className="flex flex-wrap items-end gap-3 mb-4">
+          <label className="text-sm">
+            <span className="block text-gray-500 mb-1">Type</span>
+            <select
+              className="border rounded px-2 py-1"
+              value={form.rule_type}
+              onChange={(e) => setForm({ ...form, rule_type: e.target.value })}
+            >
+              <option value="down">Down (failures)</option>
+              <option value="slow">Slow (response time)</option>
+            </select>
+          </label>
+
+          <label className="text-sm">
+            <span className="block text-gray-500 mb-1">Consecutive checks</span>
+            <input
+              type="number" min="1" max="20" required
+              className="border rounded px-2 py-1 w-24"
+              value={form.consecutive}
+              onChange={(e) => setForm({ ...form, consecutive: e.target.value })}
+            />
+          </label>
+
+          {form.rule_type === 'slow' && (
+            <label className="text-sm">
+              <span className="block text-gray-500 mb-1">Threshold (ms)</span>
+              <input
+                type="number" min="1" required
+                className="border rounded px-2 py-1 w-28"
+                value={form.threshold_ms}
+                onChange={(e) => setForm({ ...form, threshold_ms: e.target.value })}
+              />
+            </label>
+          )}
+
+          <label className="text-sm flex items-center gap-2 pb-1">
+            <input
+              type="checkbox"
+              checked={form.email_enabled}
+              onChange={(e) => setForm({ ...form, email_enabled: e.target.checked })}
+            />
+            Email alert
+          </label>
+
+          <button className="bg-blue-600 text-white px-4 py-1.5 rounded text-sm hover:bg-blue-700">
+            Add rule
+          </button>
+        </form>
+
+        {rules.length === 0 ? (
+          <p className="text-sm text-gray-500">No rules yet. Add one above.</p>
+        ) : (
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-left text-gray-500">
+                <th className="py-1">Rule</th><th>Email</th><th>Status</th><th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {rules.map((r) => (
+                <tr key={r.id} className="border-t">
+                  <td className="py-2">
+                    {r.rule_type === 'down'
+                      ? `Down: ${r.consecutive} failures in a row`
+                      : `Slow: > ${r.threshold_ms} ms, ${r.consecutive} checks in a row`}
+                  </td>
+                  <td>{r.email_enabled ? 'On' : 'Off'}</td>
+                  <td>
+                    <button
+                      onClick={() => onToggle(r.id)}
+                      className={`px-2 py-0.5 rounded text-xs ${
+                        r.is_active ? 'bg-green-100 text-green-700' : 'bg-gray-200 text-gray-600'
+                      }`}
+                    >
+                      {r.is_active ? 'Active' : 'Paused'}
+                    </button>
+                  </td>
+                  <td className="text-right">
+                    <button
+                      onClick={() => onDelete(r.id)}
+                      className="text-red-600 hover:underline"
+                    >
+                      Delete
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      <div className="bg-white rounded-xl shadow p-4 mb-6">
+        <h2 className="font-semibold mb-3">Incident history</h2>
+        {incidents.length === 0 ? (
+          <p className="text-sm text-gray-500">No incidents. All good. 👍</p>
+        ) : (
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-left text-gray-500">
+                <th className="py-1">Status</th><th>Reason</th><th>Started</th><th>Resolved</th>
+              </tr>
+            </thead>
+            <tbody>
+              {incidents.map((i) => (
+                <tr key={i.id} className="border-t">
+                  <td className="py-2">
+                    <span
+                      className={`px-2 py-0.5 rounded text-xs ${
+                        i.status === 'open'
+                          ? 'bg-red-100 text-red-700'
+                          : 'bg-green-100 text-green-700'
+                      }`}
+                    >
+                      {i.status}
+                    </span>
+                  </td>
+                  <td>{i.reason}</td>
+                  <td>{fmt(i.started_at)}</td>
+                  <td>{fmt(i.resolved_at)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
       </div>
 
       <div className="bg-white rounded-xl shadow p-4">

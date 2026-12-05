@@ -6,6 +6,7 @@ from apscheduler.schedulers.background import BackgroundScheduler
 
 from .database import SessionLocal
 from .models import MonitoredAPI, CheckResult
+from .alert_engine import evaluate_rules
 
 logger = logging.getLogger("apiwatch.checker")
 scheduler = BackgroundScheduler()
@@ -53,13 +54,25 @@ def run_due_checks():
             if now - last < api.interval_seconds:
                 continue
             _last_run[api.id] = now
-            result = check_one(api)
-            db.add(result)
-            db.commit()
-            logger.warning(
-                "Checked %s -> %s, %sms, success=%s",
-                api.name, result.status_code, result.response_time_ms, result.success,
-            )
+            try:
+                result = check_one(api)
+                db.add(result)
+                db.commit()
+                logger.warning(
+                    "Checked %s -> %s, %sms, success=%s",
+                    api.name, result.status_code, result.response_time_ms, result.success,
+                )
+            except Exception:
+                db.rollback()
+                logger.exception("Saving check failed for api %s", api.id)
+                continue
+
+            # Alerts: failure aanaalum checker loop nikkaadhu
+            try:
+                evaluate_rules(db, api)
+            except Exception:
+                db.rollback()
+                logger.exception("Alert evaluation failed for api %s", api.id)
     except Exception:
         db.rollback()
         logger.exception("Checker loop failed")

@@ -12,10 +12,9 @@ router = APIRouter(prefix="/apis", tags=["apis"])
 
 def get_owned(db: Session, api_id: int, user: User) -> MonitoredAPI:
     api = db.get(MonitoredAPI, api_id)
-    if not api or api.user_id != user.id:
+    if not api or (api.user_id != user.id and user.role != "admin"):
         raise HTTPException(404, "API not found")
     return api
-
 
 @router.post("", response_model=APIOut, status_code=201)
 def create_api(payload: APICreate, db: Session = Depends(get_db),
