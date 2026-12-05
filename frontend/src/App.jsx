@@ -4,15 +4,16 @@ import ApiDetail from './pages/ApiDetail'
 import Login from './pages/Login'
 import Admin from './pages/Admin'
 import Profile from './pages/Profile'
+import Layout from './components/Layout'
 import { getToken, getRole } from './lib/api'
 
 function Protected({ children }) {
-  return getToken() ? children : <Navigate to="/login" replace />
+  return getToken() ? <Layout>{children}</Layout> : <Navigate to="/login" replace />
 }
 
 function AdminOnly({ children }) {
   if (!getToken()) return <Navigate to="/login" replace />
-  return getRole() === 'admin' ? children : <Navigate to="/" replace />
+  return getRole() === 'admin' ? <Layout>{children}</Layout> : <Navigate to="/" replace />
 }
 
 export default function App() {

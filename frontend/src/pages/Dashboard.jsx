@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
-import { apiFetch, clearSession, getRole } from '../lib/api'
+import { Link } from 'react-router-dom'
+import { apiFetch, getRiskSummary } from '../lib/api'
 
 function getStatus(m) {
   if (!m || !m.total_checks) return 'nodata'
@@ -17,6 +17,12 @@ const STATUS_STYLE = {
   paused: { label: 'Paused', dot: 'bg-gray-400', badge: 'bg-gray-200 text-gray-600' },
 }
 
+const RISK_STYLE = {
+  low: 'bg-green-100 text-green-700',
+  medium: 'bg-yellow-100 text-yellow-700',
+  high: 'bg-red-100 text-red-700',
+}
+
 const METHODS = ['GET', 'POST', 'HEAD', 'PUT', 'DELETE']
 
 function Stat({ label, value }) {
@@ -25,6 +31,22 @@ function Stat({ label, value }) {
       <p className="text-xs text-gray-500">{label}</p>
       <p className="font-semibold">{value ?? '-'}</p>
     </div>
+  )
+}
+
+function RiskBadge({ risk }) {
+  if (!risk) return null
+  if (!risk.ready) {
+    return (
+      <span className="text-xs font-medium px-2 py-1 rounded-full bg-gray-200 text-gray-600">
+        Risk: Learning...
+      </span>
+    )
+  }
+  return (
+    <span className={`text-xs font-medium px-2 py-1 rounded-full ${RISK_STYLE[risk.risk_level]}`}>
+      Risk: {risk.risk_level} ({risk.risk_score})
+    </span>
   )
 }
 
@@ -144,7 +166,7 @@ function EditForm({ api, onSave, onCancel }) {
   )
 }
 
-function ApiCard({ api, metrics, onDelete, onUpdate }) {
+function ApiCard({ api, metrics, risk, onDelete, onUpdate }) {
   const [editing, setEditing] = useState(false)
   const m = metrics?.['1h']
   const status = api.is_active ? getStatus(m) : 'paused'
@@ -166,7 +188,10 @@ function ApiCard({ api, metrics, onDelete, onUpdate }) {
           {s.label}
         </span>
       </div>
-      <p className="text-sm text-gray-500 break-all mb-4">{api.url}</p>
+      <p className="text-sm text-gray-500 break-all mb-2">{api.url}</p>
+      <div className="mb-3">
+        {api.is_active && <RiskBadge risk={risk} />}
+      </div>
       <div className="grid grid-cols-4 gap-2">
         <Stat label="Uptime" value={m?.uptime_percent != null ? `${m.uptime_percent}%` : null} />
         <Stat label="Avg" value={m?.avg_ms != null ? `${Math.round(m.avg_ms)} ms` : null} />
@@ -195,16 +220,9 @@ function ApiCard({ api, metrics, onDelete, onUpdate }) {
 export default function Dashboard() {
   const [apis, setApis] = useState([])
   const [metrics, setMetrics] = useState({})
+  const [risks, setRisks] = useState({})
   const [error, setError] = useState(null)
   const [loading, setLoading] = useState(true)
-  const navigate = useNavigate()
-  const email = localStorage.getItem('email')
-  const role = getRole()
-
-  function logout() {
-    clearSession()
-    navigate('/login')
-  }
 
   async function load() {
     try {
@@ -220,6 +238,15 @@ export default function Dashboard() {
       setError(e.message)
     } finally {
       setLoading(false)
+    }
+  }
+
+  // risk badges: separate call, so a failure here never breaks the dashboard
+  async function loadRisks() {
+    try {
+      setRisks(await getRiskSummary())
+    } catch {
+      // ignore
     }
   }
 
@@ -252,25 +279,16 @@ export default function Dashboard() {
 
   useEffect(() => {
     load()
-    const id = setInterval(load, 10000)
-    return () => clearInterval(id)
+    loadRisks()
+    const t1 = setInterval(load, 10000)
+    const t2 = setInterval(loadRisks, 30000)
+    return () => { clearInterval(t1); clearInterval(t2) }
   }, [])
 
   return (
-    <div className="min-h-screen bg-gray-100 p-8">
-      <div className="flex items-center justify-between mb-6">
-        <h1 className="text-3xl font-bold">APIWatch Dashboard</h1>
-        <div className="text-sm text-gray-600">
-          {role === 'admin' && (
-            <Link to="/admin" className="mr-3 text-blue-600 hover:underline">Admin Panel</Link>
-          )}
-          <Link to="/profile" className="mr-3 text-blue-600 hover:underline">Profile</Link>
-          {email}
-          {role && <span className="ml-2 text-xs bg-gray-200 rounded px-2 py-0.5">{role}</span>}
-          <button onClick={logout} className="ml-3 text-red-600 hover:underline">Logout</button>
-        </div>
-      </div>
-      <AddApiForm onAdded={load} />
+    <div>
+      <h1 className="text-3xl font-bold mb-6">Dashboard</h1>
+      <AddApiForm onAdded={() => { load(); loadRisks() }} />
       {error && <p className="text-red-600 mb-4">Error: {error}</p>}
       {loading && (
         <div className="flex items-center gap-3 text-gray-500 mb-4">
@@ -287,6 +305,7 @@ export default function Dashboard() {
             key={a.id}
             api={a}
             metrics={metrics[a.id]}
+            risk={risks[a.id]}
             onDelete={remove}
             onUpdate={(api, patch) =>
               'is_active' in patch ? togglePause(api, patch) : update(api, patch)

@@ -84,9 +84,8 @@ export default function Admin() {
   const openCount = incidents.filter((i) => i.status === 'open').length
 
   return (
-    <div className="min-h-screen bg-gray-100 p-8">
-      <Link to="/" className="text-blue-600 hover:underline">← Back to dashboard</Link>
-      <h1 className="text-3xl font-bold mt-2 mb-6">Admin Panel</h1>
+    <div>
+      <h1 className="text-3xl font-bold mb-6">Admin Panel</h1>
       {error && <p className="text-red-600 mb-4">{error}</p>}
       {loading && <p className="text-gray-500 mb-4">Loading...</p>}
 

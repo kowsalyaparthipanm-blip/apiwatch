@@ -5,6 +5,8 @@ from sqlalchemy.orm import Session
 from ..auth import get_current_user
 from ..database import get_db
 from ..models import MonitoredAPI, User
+from ..anomaly import analyze
+from ..predict import forecast
 
 router = APIRouter(prefix="/apis", tags=["metrics"])
 
@@ -168,3 +170,46 @@ def get_analysis(api_id: int, hours: int = Query(24, ge=1, le=168),
         "status_codes": [{"code": r.code, "count": r.count} for r in codes],
         "top_errors": [{"message": r.msg, "count": r.count} for r in errors],
     }
+
+ANOMALY_ROWS = text("""
+    SELECT time, response_time_ms, success
+    FROM check_results
+    WHERE api_id = :api_id
+      AND time > now() - CAST(:win AS interval)
+    ORDER BY time ASC
+""")
+
+
+@router.get("/{api_id}/anomalies")
+def get_anomalies(api_id: int, hours: int = Query(24, ge=1, le=168),
+                  db: Session = Depends(get_db),
+                  user: User = Depends(get_current_user)):
+    _get_visible(db, api_id, user)
+    rows = db.execute(ANOMALY_ROWS, {"api_id": api_id, "win": f"{hours} hours"}).all()
+    return {"hours": hours, **analyze(rows)}
+
+@router.get("/{api_id}/forecast")
+def get_forecast(api_id: int, db: Session = Depends(get_db),
+                 user: User = Depends(get_current_user)):
+    _get_visible(db, api_id, user)
+    rows = db.execute(ANOMALY_ROWS, {"api_id": api_id, "win": "6 hours"}).all()
+    return forecast(rows)
+
+summary_router = APIRouter(prefix="/risk", tags=["risk"])
+
+
+@summary_router.get("/summary")
+def risk_summary(db: Session = Depends(get_db),
+                 user: User = Depends(get_current_user)):
+    ids = [r[0] for r in db.query(MonitoredAPI.id)
+           .filter(MonitoredAPI.user_id == user.id).all()]
+    out = {}
+    for api_id in ids:
+        rows = db.execute(ANOMALY_ROWS, {"api_id": api_id, "win": "24 hours"}).all()
+        res = analyze(rows)
+        if res["ready"]:
+            out[api_id] = {"ready": True, "risk_level": res["risk_level"],
+                           "risk_score": res["risk_score"]}
+        else:
+            out[api_id] = {"ready": False}
+    return out

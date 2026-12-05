@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
 import { updateEmail, changePassword, getRole } from '../lib/api'
 
 function Msg({ m }) {
@@ -51,9 +50,8 @@ export default function Profile() {
   }
 
   return (
-    <div className="min-h-screen bg-gray-100 p-8">
-      <Link to="/" className="text-blue-600 hover:underline">← Back to dashboard</Link>
-      <h1 className="text-3xl font-bold mt-2 mb-6">Profile</h1>
+    <div>
+      <h1 className="text-3xl font-bold mb-6">Profile</h1>
 
       <div className="bg-white rounded-xl shadow p-4 mb-6 max-w-lg">
         <p className="text-sm text-gray-500">Signed in as</p>

@@ -91,6 +91,14 @@ export const getAdminReport = (hours) =>
 export const getAnalysis = (apiId, hours) =>
   apiFetch(`/apis/${apiId}/analysis?hours=${hours}`).then(parse)
 
+export const getRiskSummary = () => apiFetch('/risk/summary').then(parse)
+
+export const getAnomalies = (apiId, hours) =>
+  apiFetch(`/apis/${apiId}/anomalies?hours=${hours}`).then(parse)
+
+export const getForecast = (apiId) =>
+  apiFetch(`/apis/${apiId}/forecast`).then(parse)
+
 // Polls /health until the server wakes up (max ~90s)
 export async function pingServer(timeoutMs = 90000) {
   const start = Date.now()
