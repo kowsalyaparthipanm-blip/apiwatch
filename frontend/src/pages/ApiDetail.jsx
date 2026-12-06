@@ -36,6 +36,7 @@ export default function ApiDetail() {
   const [history, setHistory] = useState([])
   const [hours, setHours] = useState(1)
   const [tab, setTab] = useState(initialTab)
+  const backTo = localStorage.getItem('role') === 'admin' ? '/admin' : '/'
 
   // alerts
   const [rules, setRules] = useState([])
@@ -113,7 +114,7 @@ export default function ApiDetail() {
 
   return (
     <div>
-      <Link to="/" className="text-blue-600 hover:underline">← Back</Link>
+      <Link to={backTo} className="text-blue-600 hover:underline">← Back</Link>
       <h1 className="text-3xl font-bold mt-2">{api?.name}</h1>
       <p className="text-gray-500 mb-4 break-all">{api?.url}</p>
 
@@ -166,7 +167,7 @@ export default function ApiDetail() {
                   <XAxis dataKey="t" minTickGap={30} />
                   <YAxis />
                   <Tooltip />
-                  <Line type="monotone" dataKey="response_time_ms" stroke="#2563eb" dot={false} />
+                  <Line type="monotone" dataKey="response_time_ms" stroke="#7c3aed" strokeWidth={2} dot={false} />
                 </LineChart>
               </ResponsiveContainer>
             </div>
@@ -260,7 +261,7 @@ export default function ApiDetail() {
                 Email alert
               </label>
 
-              <button className="bg-blue-600 text-white px-4 py-1.5 rounded text-sm hover:bg-blue-700">
+              <button className="bg-blue-600 text-white px-4 py-1.5 rounded text-sm">
                 Add rule
               </button>
             </form>

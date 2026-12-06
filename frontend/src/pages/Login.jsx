@@ -56,7 +56,7 @@ export default function Login() {
         )
       }
       setSession(data.access_token, data.email, data.role)
-      navigate('/')
+      navigate(data.role === 'admin' ? '/admin' : '/')
     } catch (err) {
       setError(
         err.message === 'Failed to fetch'
@@ -71,7 +71,7 @@ export default function Login() {
   return (
     <div className="min-h-screen bg-gray-100 flex items-center justify-center p-4">
       <form onSubmit={submit} className="bg-white rounded-xl shadow p-8 w-full max-w-sm">
-        <h1 className="text-2xl font-bold mb-1">APIWatch</h1>
+        <h1 className="text-2xl font-bold mb-1">📡 APIWatch</h1>
         <p className="text-gray-500 mb-6">
           {mode === 'login' ? 'Log in to your account' : 'Create a new account'}
         </p>
