@@ -99,6 +99,12 @@ export const getAnomalies = (apiId, hours) =>
 export const getForecast = (apiId) =>
   apiFetch(`/apis/${apiId}/forecast`).then(parse)
 
+export const forgotPassword = (email) =>
+  apiFetch('/auth/forgot-password', jsonOpts('POST', { email })).then(parse)
+
+export const resetPassword = (token, new_password) =>
+  apiFetch('/auth/reset-password', jsonOpts('POST', { token, new_password })).then(parse)
+
 // Polls /health until the server wakes up (max ~90s)
 export async function pingServer(timeoutMs = 90000) {
   const start = Date.now()

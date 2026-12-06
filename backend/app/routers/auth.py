@@ -5,23 +5,49 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from ..auth import hash_password, verify_password, create_token, get_current_user
+from ..auth import (
+    hash_password, verify_password, create_token, get_current_user,
+    create_reset_token, verify_reset_token,
+)
 from ..database import get_db
+from ..emailer import send_email
 from ..models import User, MonitoredAPI
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 ADMIN_SIGNUP_CODE = os.getenv("ADMIN_SIGNUP_CODE", "")
+FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5173")
+
+EMAIL_PATTERN = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
 
 
 class LoginIn(BaseModel):
-    email: str = Field(min_length=3, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+    email: str = Field(min_length=3, pattern=EMAIL_PATTERN)
     password: str = Field(min_length=6, max_length=72)
 
 
 class SignupIn(LoginIn):
     role: Literal["admin", "user"] = "user"
     admin_code: Optional[str] = None
+
+
+class EmailChangeIn(BaseModel):
+    email: str = Field(min_length=3, pattern=EMAIL_PATTERN)
+    password: str = Field(min_length=6, max_length=72)  # current password confirm
+
+
+class PasswordChangeIn(BaseModel):
+    old_password: str = Field(min_length=6, max_length=72)
+    new_password: str = Field(min_length=6, max_length=72)
+
+
+class ForgotIn(BaseModel):
+    email: str = Field(min_length=3, pattern=EMAIL_PATTERN)
+
+
+class ResetIn(BaseModel):
+    token: str
+    new_password: str = Field(min_length=6, max_length=72)
 
 
 def session_payload(user: User) -> dict:
@@ -69,15 +95,6 @@ def login(payload: LoginIn, db: Session = Depends(get_db)):
 def me(user: User = Depends(get_current_user)):
     return {"id": user.id, "email": user.email, "role": user.role}
 
-class EmailChangeIn(BaseModel):
-    email: str = Field(min_length=3, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-    password: str = Field(min_length=6, max_length=72)  # current password confirm
-
-
-class PasswordChangeIn(BaseModel):
-    old_password: str = Field(min_length=6, max_length=72)
-    new_password: str = Field(min_length=6, max_length=72)
-
 
 @router.patch("/me")
 def update_me(payload: EmailChangeIn, db: Session = Depends(get_db),
@@ -103,3 +120,28 @@ def change_password(payload: PasswordChangeIn, db: Session = Depends(get_db),
     user.password_hash = hash_password(payload.new_password)
     db.commit()
     return {"detail": "Password updated"}
+
+
+@router.post("/forgot-password")
+def forgot_password(payload: ForgotIn, db: Session = Depends(get_db)):
+    user = db.query(User).filter(User.email == payload.email.lower()).first()
+    if user:
+        token = create_reset_token(user)
+        link = f"{FRONTEND_URL}/reset-password?token={token}"
+        send_email(
+            user.email,
+            "[APIWatch] Reset your password",
+            f"Someone asked to reset your APIWatch password.\n\n"
+            f"Open this link within 15 minutes:\n{link}\n\n"
+            f"If this wasn't you, ignore this email. Your password stays the same.",
+        )
+    # same answer either way, so nobody can probe which emails exist
+    return {"detail": "If that email is registered, a reset link has been sent."}
+
+
+@router.post("/reset-password")
+def reset_password(payload: ResetIn, db: Session = Depends(get_db)):
+    user = verify_reset_token(payload.token, db)
+    user.password_hash = hash_password(payload.new_password)
+    db.commit()
+    return {"detail": "Password updated. You can log in now."}

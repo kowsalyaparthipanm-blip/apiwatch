@@ -13,6 +13,7 @@ from .models import User
 SECRET_KEY = os.getenv("SECRET_KEY", "dev-secret-change-me")
 ALGORITHM = "HS256"
 TOKEN_HOURS = 24
+RESET_MINUTES = 15
 
 bearer = HTTPBearer(auto_error=False)
 
@@ -41,6 +42,8 @@ def get_current_user(
         raise HTTPException(401, "Not authenticated")
     try:
         payload = jwt.decode(creds.credentials, SECRET_KEY, algorithms=[ALGORITHM])
+        if payload.get("purpose"):  # reset tokens must not work as login tokens
+            raise jwt.PyJWTError()
         user = db.get(User, int(payload["sub"]))
     except (jwt.PyJWTError, KeyError, ValueError):
         raise HTTPException(401, "Invalid or expired token")
@@ -48,7 +51,32 @@ def get_current_user(
         raise HTTPException(401, "User not found")
     return user
 
+
 def require_admin(user: User = Depends(get_current_user)) -> User:
     if user.role != "admin":
         raise HTTPException(403, "Admin access required")
+    return user
+
+
+def create_reset_token(user: User) -> str:
+    payload = {
+        "sub": str(user.id),
+        "purpose": "reset",
+        # changes once the password changes => the link becomes one-time use
+        "fp": user.password_hash[-10:],
+        "exp": datetime.now(timezone.utc) + timedelta(minutes=RESET_MINUTES),
+    }
+    return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
+
+
+def verify_reset_token(token: str, db: Session) -> User:
+    try:
+        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+        if payload.get("purpose") != "reset":
+            raise ValueError
+        user = db.get(User, int(payload["sub"]))
+        if not user or user.password_hash[-10:] != payload.get("fp"):
+            raise ValueError
+    except (jwt.PyJWTError, KeyError, ValueError):
+        raise HTTPException(400, "Reset link is invalid or has expired")
     return user

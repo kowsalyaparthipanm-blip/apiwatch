@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { apiFetch, setSession, pingServer } from '../lib/api'
 
 const MAX_WAIT = 15
@@ -84,6 +84,14 @@ export default function Login() {
         <input required type="password" minLength={6} value={password}
           onChange={(e) => setPassword(e.target.value)}
           className="border rounded px-3 py-2 w-full mb-4" placeholder="Minimum 6 characters" />
+
+        {mode === 'login' && (
+          <p className="text-right text-sm -mt-2 mb-4">
+            <Link to="/forgot-password" className="text-blue-600 hover:underline">
+              Forgot password?
+            </Link>
+          </p>
+        )}
 
         {mode === 'signup' && (
           <>
