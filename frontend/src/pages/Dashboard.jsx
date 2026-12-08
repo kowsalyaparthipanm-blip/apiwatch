@@ -1,6 +1,13 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { apiFetch, getRiskSummary } from '../lib/api'
+import { apiFetch, getRiskSummary, getQuota } from '../lib/api'
+
+const ACCENTS = ['indigo', 'pink', 'teal', 'amber']
+const INTERVALS = [
+  { value: 30, label: '30s' },
+  { value: 60, label: '1m' },
+  { value: 300, label: '5m' },
+]
 
 function getStatus(m) {
   if (!m || !m.total_checks) return 'nodata'
@@ -9,42 +16,30 @@ function getStatus(m) {
   return 'up'
 }
 
-const STATUS_STYLE = {
-  up: { label: 'Up', dot: 'bg-green-500', badge: 'bg-green-100 text-green-700' },
-  degraded: { label: 'Degraded', dot: 'bg-yellow-500', badge: 'bg-yellow-100 text-yellow-700' },
-  down: { label: 'Down', dot: 'bg-red-500', badge: 'bg-red-100 text-red-700' },
-  nodata: { label: 'No data', dot: 'bg-gray-400', badge: 'bg-gray-200 text-gray-600' },
-  paused: { label: 'Paused', dot: 'bg-gray-400', badge: 'bg-gray-200 text-gray-600' },
+const STATUS = {
+  up: { label: 'Up', pill: 'pill-ok' },
+  degraded: { label: 'Degraded', pill: 'pill-warn' },
+  down: { label: 'Down', pill: 'pill-err' },
+  nodata: { label: 'No data', pill: 'pill-paused' },
+  paused: { label: 'Paused', pill: 'pill-paused' },
 }
 
-const RISK_STYLE = {
-  low: 'bg-green-100 text-green-700',
-  medium: 'bg-yellow-100 text-yellow-700',
-  high: 'bg-red-100 text-red-700',
-}
-
-const METHODS = ['GET', 'POST', 'HEAD', 'PUT', 'DELETE']
+const RISK_PILL = { low: 'pill-ok', medium: 'pill-warn', high: 'pill-err' }
 
 function Stat({ label, value }) {
   return (
     <div>
-      <p className="text-xs text-gray-500">{label}</p>
-      <p className="font-semibold">{value ?? '-'}</p>
+      <p className="text-xs font-medium muted">{label}</p>
+      <p className="mono text-[13px] font-medium">{value ?? '-'}</p>
     </div>
   )
 }
 
 function RiskBadge({ risk }) {
   if (!risk) return null
-  if (!risk.ready) {
-    return (
-      <span className="text-xs font-medium px-2 py-1 rounded-full bg-gray-200 text-gray-600">
-        Risk: Learning...
-      </span>
-    )
-  }
+  if (!risk.ready) return <span className="pill pill-paused">Risk: Learning...</span>
   return (
-    <span className={`text-xs font-medium px-2 py-1 rounded-full ${RISK_STYLE[risk.risk_level]}`}>
+    <span className={`pill ${RISK_PILL[risk.risk_level]}`}>
       Risk: {risk.risk_level} ({risk.risk_score})
     </span>
   )
@@ -67,7 +62,16 @@ function AddApiForm({ onAdded }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name, url, method: 'GET', interval_seconds: Number(interval) }),
       })
-      if (!res.ok) throw new Error('Invalid input: URL must start with http:// or https://, and interval must be at least 10 seconds')
+      if (!res.ok) {
+        let msg = 'Invalid input: URL must start with http:// or https://'
+        try {
+          const d = await res.json()
+          if (typeof d.detail === 'string') msg = d.detail // e.g. quota reached
+        } catch {
+          // keep default message
+        }
+        throw new Error(msg)
+      }
       setName('')
       setUrl('')
       onAdded()
@@ -79,141 +83,59 @@ function AddApiForm({ onAdded }) {
   }
 
   return (
-    <form onSubmit={submit} className="bg-white rounded-xl shadow p-4 mb-6 flex flex-wrap gap-3 items-end">
-      <div className="flex flex-col">
-        <label className="text-xs text-gray-500">Name</label>
-        <input required value={name} onChange={(e) => setName(e.target.value)}
-          className="border rounded px-2 py-1" placeholder="My API" />
-      </div>
-      <div className="flex flex-col flex-1 min-w-64">
-        <label className="text-xs text-gray-500">URL</label>
-        <input required value={url} onChange={(e) => setUrl(e.target.value)}
-          className="border rounded px-2 py-1" placeholder="https://example.com/health" />
-      </div>
-      <div className="flex flex-col w-28">
-        <label className="text-xs text-gray-500">Interval (sec)</label>
-        <input type="number" min="10" value={interval} onChange={(e) => setIntervalSec(e.target.value)}
-          className="border rounded px-2 py-1" />
-      </div>
-      <button disabled={busy} className="bg-blue-600 text-white px-4 py-1.5 rounded disabled:opacity-50">
-        {busy ? 'Adding...' : 'Add API'}
-      </button>
-      {err && <p className="text-red-600 text-sm w-full">{err}</p>}
-    </form>
+    <section className="card card-indigo">
+      <form onSubmit={submit} className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
+        <label className="md:col-span-3 flex flex-col gap-1">
+          <span className="label">Name</span>
+          <input required value={name} onChange={(e) => setName(e.target.value)}
+            className="field" placeholder="e.g. Checkout API" />
+        </label>
+        <label className="md:col-span-5 flex flex-col gap-1">
+          <span className="label">URL</span>
+          <input required type="url" value={url} onChange={(e) => setUrl(e.target.value)}
+            className="field mono" placeholder="https://api.example.com/health" />
+        </label>
+        <label className="md:col-span-2 flex flex-col gap-1">
+          <span className="label">Interval</span>
+          <select value={interval} onChange={(e) => setIntervalSec(e.target.value)} className="field">
+            {INTERVALS.map((i) => <option key={i.value} value={i.value}>{i.label}</option>)}
+          </select>
+        </label>
+        <div className="md:col-span-2">
+          <button disabled={busy} className="btn-primary w-full">{busy ? 'Adding...' : 'Add API'}</button>
+        </div>
+        {err && <p className="md:col-span-12 text-sm" style={{ color: 'var(--err-fg)' }}>{err}</p>}
+      </form>
+    </section>
   )
 }
 
-function EditForm({ api, onSave, onCancel }) {
-  const [form, setForm] = useState({
-    name: api.name,
-    url: api.url,
-    method: api.method,
-    interval_seconds: api.interval_seconds,
-  })
-  const [err, setErr] = useState(null)
-  const [busy, setBusy] = useState(false)
-
-  async function submit(e) {
-    e.preventDefault()
-    setErr(null)
-    setBusy(true)
-    try {
-      await onSave(api, { ...form, interval_seconds: Number(form.interval_seconds) })
-    } catch (e) {
-      setErr(e.message)
-      setBusy(false)
-    }
-  }
-
-  return (
-    <form onSubmit={submit} className="mt-3 border-t pt-3 flex flex-wrap gap-3 items-end">
-      <div className="flex flex-col">
-        <label className="text-xs text-gray-500">Name</label>
-        <input required value={form.name}
-          onChange={(e) => setForm({ ...form, name: e.target.value })}
-          className="border rounded px-2 py-1" />
-      </div>
-      <div className="flex flex-col flex-1 min-w-48">
-        <label className="text-xs text-gray-500">URL</label>
-        <input required value={form.url}
-          onChange={(e) => setForm({ ...form, url: e.target.value })}
-          className="border rounded px-2 py-1" />
-      </div>
-      <div className="flex flex-col">
-        <label className="text-xs text-gray-500">Method</label>
-        <select value={form.method}
-          onChange={(e) => setForm({ ...form, method: e.target.value })}
-          className="border rounded px-2 py-1">
-          {METHODS.map((m) => <option key={m}>{m}</option>)}
-        </select>
-      </div>
-      <div className="flex flex-col w-24">
-        <label className="text-xs text-gray-500">Interval (s)</label>
-        <input type="number" min="10" required value={form.interval_seconds}
-          onChange={(e) => setForm({ ...form, interval_seconds: e.target.value })}
-          className="border rounded px-2 py-1" />
-      </div>
-      <div className="flex gap-2">
-        <button disabled={busy} className="bg-blue-600 text-white px-3 py-1 rounded text-sm disabled:opacity-50">
-          {busy ? 'Saving...' : 'Save'}
-        </button>
-        <button type="button" onClick={onCancel} className="bg-gray-200 px-3 py-1 rounded text-sm">
-          Cancel
-        </button>
-      </div>
-      {err && <p className="text-red-600 text-sm w-full">{err}</p>}
-    </form>
-  )
-}
-
-function ApiCard({ api, metrics, risk, onDelete, onUpdate }) {
-  const [editing, setEditing] = useState(false)
+// Read-only card: editing, pausing and deleting are admin-only
+function ApiCard({ api, metrics, risk, accent }) {
   const m = metrics?.['1h']
   const status = api.is_active ? getStatus(m) : 'paused'
-  const s = STATUS_STYLE[status]
-
-  async function save(a, patch) {
-    await onUpdate(a, patch)
-    setEditing(false)
-  }
+  const s = STATUS[status]
 
   return (
-    <div className={`bg-white rounded-xl shadow p-4 ${api.is_active ? '' : 'opacity-75'}`}>
-      <div className="flex items-center justify-between mb-1">
-        <Link to={`/apis/${api.id}`} className="font-semibold text-lg hover:underline">
-          {api.name}
-        </Link>
-        <span className={`flex items-center gap-2 text-xs font-medium px-2 py-1 rounded-full ${s.badge}`}>
-          <span className={`w-2 h-2 rounded-full ${s.dot}`} />
-          {s.label}
-        </span>
+    <Link
+      to={`/apis/${api.id}`}
+      className={`card card-${accent} card-link flex flex-col gap-4 ${api.is_active ? '' : 'opacity-75'}`}
+    >
+      <div className="flex flex-col gap-2">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-lg font-semibold">{api.name}</h2>
+          <span className={`pill ${s.pill}`}>{s.label}</span>
+        </div>
+        <p className="mono text-xs muted break-all">{api.url}</p>
+        <div>{api.is_active && <RiskBadge risk={risk} />}</div>
       </div>
-      <p className="text-sm text-gray-500 break-all mb-2">{api.url}</p>
-      <div className="mb-3">
-        {api.is_active && <RiskBadge risk={risk} />}
-      </div>
-      <div className="grid grid-cols-4 gap-2">
+      <div className="grid grid-cols-4 gap-2 pt-3" style={{ borderTop: '1px solid var(--outline-variant)' }}>
         <Stat label="Uptime" value={m?.uptime_percent != null ? `${m.uptime_percent}%` : null} />
-        <Stat label="Avg" value={m?.avg_ms != null ? `${Math.round(m.avg_ms)} ms` : null} />
-        <Stat label="P95" value={m?.p95_ms != null ? `${Math.round(m.p95_ms)} ms` : null} />
-        <Stat label="Checks" value={m?.total_checks} />
+        <Stat label="Avg" value={m?.avg_ms != null ? `${Math.round(m.avg_ms)}ms` : null} />
+        <Stat label="P95" value={m?.p95_ms != null ? `${Math.round(m.p95_ms)}ms` : null} />
+        <Stat label="Checks" value={m?.total_checks?.toLocaleString()} />
       </div>
-      <div className="mt-3 flex gap-4 text-xs">
-        <button onClick={() => setEditing(!editing)} className="text-blue-600 hover:underline">
-          Edit
-        </button>
-        <button
-          onClick={() => onUpdate(api, { is_active: !api.is_active })}
-          className="text-yellow-700 hover:underline"
-        >
-          {api.is_active ? 'Pause' : 'Resume'}
-        </button>
-        <button onClick={() => onDelete(api)} className="text-red-600 hover:underline">
-          Delete
-        </button>
-      </div>
-      {editing && <EditForm api={api} onSave={save} onCancel={() => setEditing(false)} />}
-    </div>
+    </Link>
   )
 }
 
@@ -221,6 +143,7 @@ export default function Dashboard() {
   const [apis, setApis] = useState([])
   const [metrics, setMetrics] = useState({})
   const [risks, setRisks] = useState({})
+  const [quota, setQuota] = useState(null)
   const [error, setError] = useState(null)
   const [loading, setLoading] = useState(true)
 
@@ -241,78 +164,57 @@ export default function Dashboard() {
     }
   }
 
-  // risk badges: separate call, so a failure here never breaks the dashboard
+  // risk badges + quota: separate calls, so a failure here never breaks the dashboard
   async function loadRisks() {
-    try {
-      setRisks(await getRiskSummary())
-    } catch {
-      // ignore
-    }
+    try { setRisks(await getRiskSummary()) } catch { /* ignore */ }
   }
-
-  async function remove(api) {
-    if (!window.confirm(`Delete "${api.name}" and all its data?`)) return
-    await apiFetch(`/apis/${api.id}`, { method: 'DELETE' })
-    load()
-  }
-
-  // used for both Edit (name/url/...) and Pause/Resume (is_active)
-  async function update(api, patch) {
-    const res = await apiFetch(`/apis/${api.id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(patch),
-    })
-    if (!res.ok) {
-      throw new Error('Could not save: URL must start with http:// or https://, and interval must be at least 10 seconds')
-    }
-    await load()
-  }
-
-  async function togglePause(api, patch) {
-    try {
-      await update(api, patch)
-    } catch (e) {
-      setError(e.message)
-    }
+  async function loadQuota() {
+    try { setQuota(await getQuota()) } catch { /* ignore */ }
   }
 
   useEffect(() => {
     load()
     loadRisks()
+    loadQuota()
     const t1 = setInterval(load, 10000)
     const t2 = setInterval(loadRisks, 30000)
     return () => { clearInterval(t1); clearInterval(t2) }
   }, [])
 
   return (
-    <div>
-      <h1 className="text-3xl font-bold mb-6">Dashboard</h1>
-      <AddApiForm onAdded={() => { load(); loadRisks() }} />
-      {error && <p className="text-red-600 mb-4">Error: {error}</p>}
+    <div className="flex flex-col gap-6">
+      <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div>
+          <h1 className="text-3xl font-bold tracking-tight">Monitored APIs</h1>
+          <p className="text-[13px] muted">
+            Click any API card to inspect response-time charts, AI risk insights, and alert rules.
+          </p>
+        </div>
+        {quota && quota.quota != null && (
+          <span className="pill pill-plain text-sm" style={{ padding: '6px 14px' }}>
+            APIs used: <b className="mono">{quota.used} / {quota.quota}</b>
+          </span>
+        )}
+      </section>
+
+      <AddApiForm onAdded={() => { load(); loadRisks(); loadQuota() }} />
+
+      {error && <p style={{ color: 'var(--err-fg)' }}>Error: {error}</p>}
       {loading && (
-        <div className="flex items-center gap-3 text-gray-500 mb-4">
-          <span className="w-4 h-4 border-2 border-gray-400 border-t-transparent rounded-full animate-spin" />
+        <div className="flex items-center gap-3 muted">
+          <span className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" />
           Loading your APIs...
         </div>
       )}
       {!loading && apis.length === 0 && !error && (
-        <p className="text-gray-500">No APIs yet. Add your first API above.</p>
+        <p className="muted">No APIs yet. Add your first API above.</p>
       )}
-      <div className="grid gap-4 md:grid-cols-2">
-        {apis.map((a) => (
-          <ApiCard
-            key={a.id}
-            api={a}
-            metrics={metrics[a.id]}
-            risk={risks[a.id]}
-            onDelete={remove}
-            onUpdate={(api, patch) =>
-              'is_active' in patch ? togglePause(api, patch) : update(api, patch)
-            }
-          />
+
+      <section className="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
+        {apis.map((a, i) => (
+          <ApiCard key={a.id} api={a} metrics={metrics[a.id]} risk={risks[a.id]} accent={ACCENTS[i % 4]} />
         ))}
-      </div>
+      </section>
     </div>
   )
 }

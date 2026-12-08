@@ -49,6 +49,10 @@ def startup():
             "WHERE id = (SELECT MIN(id) FROM users) "
             "AND NOT EXISTS (SELECT 1 FROM users WHERE role = 'admin');"
         ))
+                # migration: per-user API quota
+        conn.execute(text(
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS api_quota INTEGER NOT NULL DEFAULT 5;"
+        ))
     start_scheduler()
 
 

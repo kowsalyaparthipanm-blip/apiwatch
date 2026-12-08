@@ -1,12 +1,7 @@
 import { useEffect, useState } from 'react'
 import { getAnomalies } from '../lib/api'
 
-const LEVEL = {
-  low: 'bg-green-100 text-green-700',
-  medium: 'bg-yellow-100 text-yellow-700',
-  high: 'bg-red-100 text-red-700',
-}
-
+const LEVEL = { low: 'pill-ok', medium: 'pill-warn', high: 'pill-err' }
 const RANGES = [
   { label: '24h', hours: 24 },
   { label: '7d', hours: 168 },
@@ -29,74 +24,69 @@ export default function RiskPanel({ apiId }) {
   }, [apiId, hours])
 
   return (
-    <div className="bg-white rounded-xl shadow p-4 mb-6">
-      <div className="flex items-center justify-between mb-4">
+    <article className="card card-pink flex flex-col gap-4" style={{ padding: 24 }}>
+      <header className="flex items-center justify-between gap-2">
         <h2 className="font-semibold">Risk &amp; anomaly detection</h2>
-        <div className="flex gap-2">
+        <div className="inline-flex gap-1">
           {RANGES.map((r) => (
-            <button
-              key={r.label}
-              onClick={() => setHours(r.hours)}
-              className={`px-3 py-1 rounded text-sm ${
-                hours === r.hours ? 'bg-blue-600 text-white' : 'bg-gray-200'
-              }`}
-            >
-              {r.label}
-            </button>
+            <button key={r.label} onClick={() => setHours(r.hours)}
+              className={`chip ${hours === r.hours ? 'active' : ''}`}>{r.label}</button>
           ))}
         </div>
-      </div>
+      </header>
 
-      {error && <p className="mb-3 text-sm text-red-600">{error}</p>}
+      {error && <p className="text-sm" style={{ color: 'var(--err-fg)' }}>{error}</p>}
 
       {d && !d.ready && (
-        <p className="text-sm text-gray-500">
+        <p className="text-sm muted">
           Learning normal behaviour... {d.checks} / {d.needed} checks collected.
         </p>
       )}
 
       {d?.ready && (
         <>
-          <div className="flex flex-wrap items-center gap-4 mb-4">
-            <span className={`px-3 py-1 rounded-full text-sm font-medium ${LEVEL[d.risk_level]}`}>
-              {d.risk_level.toUpperCase()} risk
+          <div className="flex flex-wrap items-center gap-3">
+            <span className={`pill ${LEVEL[d.risk_level]}`}>{d.risk_level.toUpperCase()} risk</span>
+            <span className="mono text-2xl font-bold">
+              {d.risk_score}<span className="text-sm muted"> / 100</span>
             </span>
-            <span className="text-2xl font-bold">{d.risk_score}<span className="text-sm text-gray-500"> / 100</span></span>
-            <div className="text-sm text-gray-600">
-              {d.reasons.map((r) => <p key={r}>• {r}</p>)}
-            </div>
+          </div>
+          <ul className="list-disc pl-5 text-[13px] muted flex flex-col gap-1">
+            {d.reasons.map((r) => <li key={r}>{r}</li>)}
+          </ul>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div><p className="text-xs muted">Normal (median)</p>
+              <p className="mono font-medium">{d.baseline_ms != null ? `${Math.round(d.baseline_ms)}ms` : '-'}</p></div>
+            <div><p className="text-xs muted">Recent (median)</p>
+              <p className="mono font-medium">{d.recent_ms != null ? `${Math.round(d.recent_ms)}ms` : '-'}</p></div>
+            <div><p className="text-xs muted">Recent failures</p>
+              <p className="mono font-medium">{d.recent_fail_percent}%</p></div>
+            <div><p className="text-xs muted">Spikes found</p>
+              <p className="mono font-medium">{d.anomaly_count}</p></div>
           </div>
 
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-4 text-sm">
-            <div><p className="text-xs text-gray-500">Normal (median)</p><p className="font-semibold">{d.baseline_ms != null ? `${Math.round(d.baseline_ms)} ms` : '-'}</p></div>
-            <div><p className="text-xs text-gray-500">Recent (median)</p><p className="font-semibold">{d.recent_ms != null ? `${Math.round(d.recent_ms)} ms` : '-'}</p></div>
-            <div><p className="text-xs text-gray-500">Recent failures</p><p className="font-semibold">{d.recent_fail_percent}%</p></div>
-            <div><p className="text-xs text-gray-500">Spikes found</p><p className="font-semibold">{d.anomaly_count}</p></div>
+          <div>
+            <h3 className="text-sm font-semibold mb-2">Latest latency spikes</h3>
+            {d.anomalies.length === 0 ? (
+              <p className="text-sm muted">No spikes detected. 👍</p>
+            ) : (
+              <table className="tbl">
+                <thead><tr><th>Time</th><th>Latency</th><th>Z-score</th></tr></thead>
+                <tbody>
+                  {d.anomalies.slice(0, 6).map((a) => (
+                    <tr key={a.time}>
+                      <td className="mono text-xs">{new Date(a.time).toLocaleString()}</td>
+                      <td className="mono text-xs" style={{ color: 'var(--err-fg)' }}>{Math.round(a.response_time_ms)}ms</td>
+                      <td className="mono text-xs">{a.z_score}σ</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
           </div>
-
-          <h3 className="text-sm text-gray-500 mb-2">Latest latency spikes</h3>
-          {d.anomalies.length === 0 ? (
-            <p className="text-sm text-gray-500">No spikes detected. 👍</p>
-          ) : (
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="text-left text-gray-500">
-                  <th className="py-1">Time</th><th>Response</th><th>Severity (z)</th>
-                </tr>
-              </thead>
-              <tbody>
-                {d.anomalies.slice(0, 8).map((a) => (
-                  <tr key={a.time} className="border-t">
-                    <td className="py-1">{new Date(a.time).toLocaleString()}</td>
-                    <td>{Math.round(a.response_time_ms)} ms</td>
-                    <td>{a.z_score}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
         </>
       )}
-    </div>
+    </article>
   )
 }

@@ -1,34 +1,14 @@
 from datetime import datetime, timezone
-from sqlalchemy import Column, Integer, String, Boolean, Float, DateTime, ForeignKey, JSON
-from .database import Base
-from sqlalchemy import Column, Integer, String, Boolean, DateTime, ForeignKey, Text
+from sqlalchemy import (
+    Column, Integer, String, Boolean, Float, DateTime, ForeignKey, JSON, Text,
+)
 from sqlalchemy.sql import func
+from .database import Base
 
-class AlertRule(Base):
-    __tablename__ = "alert_rules"
-    id = Column(Integer, primary_key=True, index=True)
-    api_id = Column(Integer, ForeignKey("monitored_apis.id", ondelete="CASCADE"), index=True, nullable=False)
-    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
-    rule_type = Column(String(20), nullable=False)       # "down" | "slow"
-    threshold_ms = Column(Integer, nullable=True)        # only for "slow"
-    consecutive = Column(Integer, nullable=False, default=3)
-    email_enabled = Column(Boolean, default=True)
-    is_active = Column(Boolean, default=True)
-    created_at = Column(DateTime(timezone=True), server_default=func.now())
-
-class Incident(Base):
-    __tablename__ = "incidents"
-    id = Column(Integer, primary_key=True, index=True)
-    api_id = Column(Integer, ForeignKey("monitored_apis.id", ondelete="CASCADE"), index=True, nullable=False)
-    rule_id = Column(Integer, ForeignKey("alert_rules.id", ondelete="SET NULL"), nullable=True, index=True)
-    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
-    status = Column(String(20), default="open", index=True)   # open | resolved
-    reason = Column(Text)
-    started_at = Column(DateTime(timezone=True), server_default=func.now())
-    resolved_at = Column(DateTime(timezone=True), nullable=True)
 
 def utcnow():
     return datetime.now(timezone.utc)
+
 
 class User(Base):
     __tablename__ = "users"
@@ -38,6 +18,9 @@ class User(Base):
     password_hash = Column(String, nullable=False)
     created_at = Column(DateTime(timezone=True), default=utcnow)
     role = Column(String, nullable=False, default="user", server_default="user")
+    # max number of APIs a normal user may add (admins are unlimited)
+    api_quota = Column(Integer, nullable=False, default=5, server_default="5")
+
 
 class MonitoredAPI(Base):
     __tablename__ = "monitored_apis"
@@ -51,7 +34,6 @@ class MonitoredAPI(Base):
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime(timezone=True), default=utcnow)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
-    
 
 
 class CheckResult(Base):
@@ -64,3 +46,28 @@ class CheckResult(Base):
     response_time_ms = Column(Float, nullable=True)
     success = Column(Boolean, nullable=False)
     error_message = Column(String, nullable=True)
+
+
+class AlertRule(Base):
+    __tablename__ = "alert_rules"
+    id = Column(Integer, primary_key=True, index=True)
+    api_id = Column(Integer, ForeignKey("monitored_apis.id", ondelete="CASCADE"), index=True, nullable=False)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    rule_type = Column(String(20), nullable=False)       # "down" | "slow"
+    threshold_ms = Column(Integer, nullable=True)        # only for "slow"
+    consecutive = Column(Integer, nullable=False, default=3)
+    email_enabled = Column(Boolean, default=True)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class Incident(Base):
+    __tablename__ = "incidents"
+    id = Column(Integer, primary_key=True, index=True)
+    api_id = Column(Integer, ForeignKey("monitored_apis.id", ondelete="CASCADE"), index=True, nullable=False)
+    rule_id = Column(Integer, ForeignKey("alert_rules.id", ondelete="SET NULL"), nullable=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    status = Column(String(20), default="open", index=True)   # open | resolved
+    reason = Column(Text)
+    started_at = Column(DateTime(timezone=True), server_default=func.now())
+    resolved_at = Column(DateTime(timezone=True), nullable=True)

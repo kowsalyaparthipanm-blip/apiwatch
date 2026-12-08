@@ -112,237 +112,229 @@ export default function ApiDetail() {
   const recent = [...history].reverse().slice(0, 15)
   const openIncidents = incidents.filter((i) => i.status === 'open').length
 
+  // header status pill: paused, or based on the latest check
+  const last = history[history.length - 1]
+  const status = !api ? null
+    : !api.is_active ? { label: 'Paused', pill: 'pill-paused' }
+    : !last ? { label: 'No data', pill: 'pill-paused' }
+    : last.success ? { label: 'Up', pill: 'pill-ok' }
+    : { label: 'Down', pill: 'pill-err' }
+
   return (
-    <div>
-      <Link to={backTo} className="text-blue-600 hover:underline">← Back</Link>
-      <h1 className="text-3xl font-bold mt-2">{api?.name}</h1>
-      <p className="text-gray-500 mb-4 break-all">{api?.url}</p>
+    <div className="flex flex-col gap-6">
+      {/* header + tabs */}
+      <section className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-2 text-xs font-medium">
+            <Link to={backTo} className="text-brand-indigo hover:underline">
+              {backTo === '/admin' ? 'Admin' : 'Dashboard'}
+            </Link>
+            <span className="muted">/</span>
+            <span className="muted">{api?.name}</span>
+          </div>
+          <div className="flex items-center gap-3 mt-1">
+            <h1 className="text-3xl font-bold tracking-tight">{api?.name}</h1>
+            {status && <span className={`pill ${status.pill}`}>{status.label}</span>}
+          </div>
+          {api && (
+            <p className="mono text-xs muted break-all">
+              {api.method} {api.url} · Interval: {api.interval_seconds}s
+            </p>
+          )}
+        </div>
 
-      {/* ---------- TABS ---------- */}
-      <div className="flex gap-1 border-b border-gray-300 mb-6">
-        {TABS.map((t) => (
-          <button
-            key={t.key}
-            onClick={() => selectTab(t.key)}
-            className={`px-4 py-2 text-sm -mb-px border-b-2 ${
-              tab === t.key
-                ? 'border-blue-600 text-blue-600 font-medium'
-                : 'border-transparent text-gray-600 hover:text-gray-900'
-            }`}
-          >
-            {t.label}
-            {t.key === 'alerts' && openIncidents > 0 && (
-              <span className="ml-2 text-xs bg-red-100 text-red-700 rounded-full px-2 py-0.5">
-                {openIncidents}
-              </span>
-            )}
-          </button>
-        ))}
-      </div>
+        <div role="tablist" className="seg self-start md:self-auto" style={{ background: 'var(--surface)' }}>
+          {TABS.map((t) => (
+            <button
+              key={t.key}
+              role="tab"
+              aria-selected={tab === t.key}
+              onClick={() => selectTab(t.key)}
+              className={`seg-btn ${tab === t.key ? 'active' : ''}`}
+              style={{ padding: '6px 16px' }}
+            >
+              {t.label}
+              {t.key === 'alerts' && openIncidents > 0 && (
+                <span className="ml-2 pill pill-err" style={{ padding: '0 6px' }}>{openIncidents}</span>
+              )}
+            </button>
+          ))}
+        </div>
+      </section>
 
-      {/* ---------- OVERVIEW ---------- */}
+      {/* OVERVIEW */}
       {tab === 'overview' && (
         <>
-          <div className="bg-white rounded-xl shadow p-4 mb-6">
-            <div className="flex items-center justify-between mb-4">
+          <article className="card card-indigo flex flex-col gap-4" style={{ padding: 24 }}>
+            <header className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-semibold">Response time (ms)</h2>
-              <div className="flex gap-2">
+              <div className="inline-flex gap-1">
                 {RANGES.map((r) => (
-                  <button
-                    key={r.label}
-                    onClick={() => setHours(r.hours)}
-                    className={`px-3 py-1 rounded text-sm ${
-                      hours === r.hours ? 'bg-blue-600 text-white' : 'bg-gray-200'
-                    }`}
-                  >
-                    {r.label}
-                  </button>
+                  <button key={r.label} onClick={() => setHours(r.hours)}
+                    className={`chip ${hours === r.hours ? 'active' : ''}`}>{r.label}</button>
                 ))}
               </div>
-            </div>
-            <div style={{ width: '100%', height: 300 }}>
+            </header>
+            <div className="inset" style={{ height: 320 }}>
               <ResponsiveContainer>
                 <LineChart data={data}>
                   <CartesianGrid strokeDasharray="3 3" />
                   <XAxis dataKey="t" minTickGap={30} />
                   <YAxis />
                   <Tooltip />
-                  <Line type="monotone" dataKey="response_time_ms" stroke="#7c3aed" strokeWidth={2} dot={false} />
+                  <Line type="monotone" dataKey="response_time_ms" stroke="#4f46e5" strokeWidth={2.5} dot={false} />
                 </LineChart>
               </ResponsiveContainer>
             </div>
-          </div>
+          </article>
 
-          <div className="bg-white rounded-xl shadow p-4">
-            <h2 className="font-semibold mb-3">Recent checks</h2>
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="text-left text-gray-500">
-                  <th className="py-1">Time</th><th>Status</th><th>Time (ms)</th><th>Result</th>
-                </tr>
-              </thead>
-              <tbody>
-                {recent.map((h, i) => (
-                  <tr key={i} className="border-t">
-                    <td className="py-1">{new Date(h.time).toLocaleTimeString()}</td>
-                    <td>{h.status_code ?? '-'}</td>
-                    <td>{h.response_time_ms != null ? Math.round(h.response_time_ms) : '-'}</td>
-                    <td className={h.success ? 'text-green-600' : 'text-red-600'}>
-                      {h.success ? 'OK' : h.error_message}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <article className="card card-teal overflow-hidden" style={{ padding: 0 }}>
+            <div className="p-4" style={{ borderBottom: '1px solid var(--outline-variant)' }}>
+              <h2 className="font-semibold">Recent checks</h2>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="tbl">
+                <thead>
+                  <tr><th>Timestamp</th><th>Status</th><th>HTTP</th><th>Latency</th><th>Result</th></tr>
+                </thead>
+                <tbody>
+                  {recent.map((h, i) => (
+                    <tr key={i}>
+                      <td className="mono text-xs muted">{new Date(h.time).toLocaleTimeString()}</td>
+                      <td>
+                        <span className={`pill ${h.success ? 'pill-ok' : 'pill-err'}`}>{h.success ? 'Up' : 'Down'}</span>
+                      </td>
+                      <td className="mono text-xs">{h.status_code ?? '-'}</td>
+                      <td className="mono text-xs" style={h.success ? undefined : { color: 'var(--err-fg)' }}>
+                        {h.response_time_ms != null ? `${Math.round(h.response_time_ms)}ms` : '-'}
+                      </td>
+                      <td className="text-xs" style={{ color: h.success ? 'var(--ok-fg)' : 'var(--err-fg)' }}>
+                        {h.success ? 'OK' : h.error_message}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </article>
         </>
       )}
 
-      {/* ---------- INSIGHTS ---------- */}
+      {/* INSIGHTS */}
       {tab === 'insights' && (
         <>
-          <RiskPanel apiId={id} />
-          <ForecastPanel apiId={id} />
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+            <RiskPanel apiId={id} />
+            <ForecastPanel apiId={id} />
+          </div>
           <PerformanceAnalysis apiId={id} />
         </>
       )}
 
-      {/* ---------- ALERTS ---------- */}
+      {/* ALERTS */}
       {tab === 'alerts' && (
         <>
-          <div className="bg-white rounded-xl shadow p-4 mb-6">
-            <h2 className="font-semibold mb-3">Alert rules</h2>
+          <article className="card card-indigo flex flex-col gap-4" style={{ padding: 24 }}>
+            <h2 className="font-semibold">Alert rules</h2>
 
             {alertError && (
-              <p className="mb-3 rounded bg-red-50 px-3 py-2 text-sm text-red-600">{alertError}</p>
+              <p className="text-sm rounded-lg px-3 py-2" style={{ background: 'var(--err-bg)', color: 'var(--err-fg)' }}>
+                {alertError}
+              </p>
             )}
 
-            <form onSubmit={onAdd} className="flex flex-wrap items-end gap-3 mb-4">
-              <label className="text-sm">
-                <span className="block text-gray-500 mb-1">Type</span>
-                <select
-                  className="border rounded px-2 py-1"
-                  value={form.rule_type}
-                  onChange={(e) => setForm({ ...form, rule_type: e.target.value })}
-                >
+            <form onSubmit={onAdd} className="flex flex-wrap items-end gap-4">
+              <label className="flex flex-col gap-1">
+                <span className="label">Type</span>
+                <select className="field" value={form.rule_type}
+                  onChange={(e) => setForm({ ...form, rule_type: e.target.value })}>
                   <option value="down">Down (failures)</option>
                   <option value="slow">Slow (response time)</option>
                 </select>
               </label>
 
-              <label className="text-sm">
-                <span className="block text-gray-500 mb-1">Consecutive checks</span>
-                <input
-                  type="number" min="1" max="20" required
-                  className="border rounded px-2 py-1 w-24"
+              <label className="flex flex-col gap-1">
+                <span className="label">Consecutive checks</span>
+                <input type="number" min="1" max="20" required className="field" style={{ width: 110 }}
                   value={form.consecutive}
-                  onChange={(e) => setForm({ ...form, consecutive: e.target.value })}
-                />
+                  onChange={(e) => setForm({ ...form, consecutive: e.target.value })} />
               </label>
 
               {form.rule_type === 'slow' && (
-                <label className="text-sm">
-                  <span className="block text-gray-500 mb-1">Threshold (ms)</span>
-                  <input
-                    type="number" min="1" required
-                    className="border rounded px-2 py-1 w-28"
+                <label className="flex flex-col gap-1">
+                  <span className="label">Threshold (ms)</span>
+                  <input type="number" min="1" required className="field" style={{ width: 130 }}
                     value={form.threshold_ms}
-                    onChange={(e) => setForm({ ...form, threshold_ms: e.target.value })}
-                  />
+                    onChange={(e) => setForm({ ...form, threshold_ms: e.target.value })} />
                 </label>
               )}
 
-              <label className="text-sm flex items-center gap-2 pb-1">
-                <input
-                  type="checkbox"
-                  checked={form.email_enabled}
-                  onChange={(e) => setForm({ ...form, email_enabled: e.target.checked })}
-                />
+              <label className="flex items-center gap-2 text-sm pb-2">
+                <input type="checkbox" checked={form.email_enabled}
+                  onChange={(e) => setForm({ ...form, email_enabled: e.target.checked })} />
                 Email alert
               </label>
 
-              <button className="bg-blue-600 text-white px-4 py-1.5 rounded text-sm">
-                Add rule
-              </button>
+              <button className="btn-primary">Add rule</button>
             </form>
 
             {rules.length === 0 ? (
-              <p className="text-sm text-gray-500">No rules yet. Add one above.</p>
+              <p className="text-sm muted">No rules yet. Add one above.</p>
             ) : (
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="text-left text-gray-500">
-                    <th className="py-1">Rule</th><th>Email</th><th>Status</th><th></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rules.map((r) => (
-                    <tr key={r.id} className="border-t">
-                      <td className="py-2">
-                        {r.rule_type === 'down'
-                          ? `Down: ${r.consecutive} failures in a row`
-                          : `Slow: > ${r.threshold_ms} ms, ${r.consecutive} checks in a row`}
-                      </td>
-                      <td>{r.email_enabled ? 'On' : 'Off'}</td>
-                      <td>
-                        <button
-                          onClick={() => onToggle(r.id)}
-                          className={`px-2 py-0.5 rounded text-xs ${
-                            r.is_active ? 'bg-green-100 text-green-700' : 'bg-gray-200 text-gray-600'
-                          }`}
-                        >
-                          {r.is_active ? 'Active' : 'Paused'}
-                        </button>
-                      </td>
-                      <td className="text-right">
-                        <button
-                          onClick={() => onDelete(r.id)}
-                          className="text-red-600 hover:underline"
-                        >
-                          Delete
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <div className="overflow-x-auto">
+                <table className="tbl">
+                  <thead><tr><th>Rule</th><th>Email</th><th>Status</th><th></th></tr></thead>
+                  <tbody>
+                    {rules.map((r) => (
+                      <tr key={r.id}>
+                        <td>
+                          {r.rule_type === 'down'
+                            ? `Down: ${r.consecutive} failures in a row`
+                            : `Slow: > ${r.threshold_ms} ms, ${r.consecutive} checks in a row`}
+                        </td>
+                        <td>{r.email_enabled ? 'On' : 'Off'}</td>
+                        <td>
+                          <button onClick={() => onToggle(r.id)}
+                            className={`pill ${r.is_active ? 'pill-ok' : 'pill-paused'}`}>
+                            {r.is_active ? 'Active' : 'Paused'}
+                          </button>
+                        </td>
+                        <td className="text-right">
+                          <button onClick={() => onDelete(r.id)} className="text-sm hover:underline"
+                            style={{ color: 'var(--err-fg)' }}>Delete</button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
-          </div>
+          </article>
 
-          <div className="bg-white rounded-xl shadow p-4">
-            <h2 className="font-semibold mb-3">Incident history</h2>
+          <article className="card card-pink flex flex-col gap-4" style={{ padding: 24 }}>
+            <h2 className="font-semibold">Incident history</h2>
             {incidents.length === 0 ? (
-              <p className="text-sm text-gray-500">No incidents. All good. 👍</p>
+              <p className="text-sm muted">No incidents. All good. 👍</p>
             ) : (
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="text-left text-gray-500">
-                    <th className="py-1">Status</th><th>Reason</th><th>Started</th><th>Resolved</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {incidents.map((i) => (
-                    <tr key={i.id} className="border-t">
-                      <td className="py-2">
-                        <span
-                          className={`px-2 py-0.5 rounded text-xs ${
-                            i.status === 'open'
-                              ? 'bg-red-100 text-red-700'
-                              : 'bg-green-100 text-green-700'
-                          }`}
-                        >
-                          {i.status}
-                        </span>
-                      </td>
-                      <td>{i.reason}</td>
-                      <td>{fmt(i.started_at)}</td>
-                      <td>{fmt(i.resolved_at)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <div className="overflow-x-auto">
+                <table className="tbl">
+                  <thead><tr><th>Status</th><th>Reason</th><th>Started</th><th>Resolved</th></tr></thead>
+                  <tbody>
+                    {incidents.map((i) => (
+                      <tr key={i.id}>
+                        <td>
+                          <span className={`pill ${i.status === 'open' ? 'pill-err' : 'pill-ok'}`}>{i.status}</span>
+                        </td>
+                        <td>{i.reason}</td>
+                        <td className="mono text-xs">{fmt(i.started_at)}</td>
+                        <td className="mono text-xs">{fmt(i.resolved_at)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
-          </div>
+          </article>
         </>
       )}
     </div>

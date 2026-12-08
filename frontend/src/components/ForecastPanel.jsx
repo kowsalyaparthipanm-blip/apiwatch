@@ -5,15 +5,11 @@ import {
 import { getForecast } from '../lib/api'
 
 const TREND = {
-  degrading: { label: 'Degrading', cls: 'bg-red-100 text-red-700' },
-  stable: { label: 'Stable', cls: 'bg-green-100 text-green-700' },
-  improving: { label: 'Improving', cls: 'bg-blue-100 text-blue-700' },
+  degrading: { label: 'Degrading', pill: 'pill-err' },
+  stable: { label: 'Stable', pill: 'pill-ok' },
+  improving: { label: 'Improving', pill: 'pill-info' },
 }
-const LEVEL = {
-  low: 'text-green-600',
-  medium: 'text-yellow-600',
-  high: 'text-red-600',
-}
+const LEVEL_COLOR = { low: 'var(--ok-fg)', medium: 'var(--warn-fg)', high: 'var(--err-fg)' }
 
 const hm = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 
@@ -40,39 +36,39 @@ export default function ForecastPanel({ apiId }) {
     : []
 
   return (
-    <div className="bg-white rounded-xl shadow p-4 mb-6">
-      <h2 className="font-semibold mb-1">Prediction (next 1 hour)</h2>
-      <p className="text-xs text-gray-500 mb-4">
-        Linear trend model on the last 6 hours of response times.
-      </p>
+    <article className="card card-amber flex flex-col gap-4" style={{ padding: 24 }}>
+      <header>
+        <h2 className="font-semibold">Prediction (next 1 hour)</h2>
+        <p className="text-xs muted">Linear trend model on the last 6 hours of response times.</p>
+      </header>
 
-      {error && <p className="mb-3 text-sm text-red-600">{error}</p>}
+      {error && <p className="text-sm" style={{ color: 'var(--err-fg)' }}>{error}</p>}
 
       {d && !d.ready && (
-        <p className="text-sm text-gray-500">
+        <p className="text-sm muted">
           Learning... {d.buckets} / {d.needed} time buckets collected (about 2 hours of data needed).
         </p>
       )}
 
       {d?.ready && (
         <>
-          <div className="flex flex-wrap items-center gap-6 mb-4">
-            <span className={`px-3 py-1 rounded-full text-sm font-medium ${TREND[d.trend].cls}`}>
+          <div className="flex flex-wrap items-center gap-6">
+            <span className={`pill ${TREND[d.trend].pill}`}>
               {TREND[d.trend].label} ({d.change_percent > 0 ? '+' : ''}{d.change_percent}%)
             </span>
             <div>
-              <p className="text-xs text-gray-500">Predicted failure rate</p>
-              <p className="font-semibold">{d.predicted_fail_percent}%</p>
+              <p className="text-xs muted">Predicted failure rate</p>
+              <p className="mono font-semibold">{d.predicted_fail_percent}%</p>
             </div>
             <div>
-              <p className="text-xs text-gray-500">Downtime risk</p>
-              <p className={`font-semibold ${LEVEL[d.risk_level]}`}>
+              <p className="text-xs muted">Downtime risk</p>
+              <p className="mono font-semibold" style={{ color: LEVEL_COLOR[d.risk_level] }}>
                 {d.downtime_risk} / 100 ({d.risk_level})
               </p>
             </div>
           </div>
 
-          <div style={{ width: '100%', height: 240 }}>
+          <div className="inset" style={{ height: 250 }}>
             <ResponsiveContainer>
               <LineChart data={chart}>
                 <CartesianGrid strokeDasharray="3 3" />
@@ -80,13 +76,13 @@ export default function ForecastPanel({ apiId }) {
                 <YAxis />
                 <Tooltip />
                 <Legend />
-                <Line type="monotone" dataKey="actual" name="Actual (avg ms)" stroke="#2563eb" dot={false} connectNulls />
-                <Line type="monotone" dataKey="predicted" name="Predicted" stroke="#f59e0b" strokeDasharray="5 5" dot={false} connectNulls />
+                <Line type="monotone" dataKey="actual" name="Actual (avg ms)" stroke="#4f46e5" strokeWidth={2} dot={false} connectNulls />
+                <Line type="monotone" dataKey="predicted" name="Predicted" stroke="#d97706" strokeWidth={2} strokeDasharray="5 5" dot={false} connectNulls />
               </LineChart>
             </ResponsiveContainer>
           </div>
         </>
       )}
-    </div>
+    </article>
   )
 }

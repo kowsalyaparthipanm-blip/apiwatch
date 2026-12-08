@@ -2,19 +2,23 @@ from datetime import datetime, timedelta, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import func, text
 from sqlalchemy.orm import Session
 
 from ..auth import require_admin
 from ..database import get_db
-from ..models import User, MonitoredAPI, CheckResult, Incident
+from ..models import User, MonitoredAPI, CheckResult, Incident, AlertRule
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
 
 class RoleUpdate(BaseModel):
     role: Literal["admin", "user"]
+
+
+class QuotaUpdate(BaseModel):
+    api_quota: int = Field(ge=0, le=100)
 
 
 @router.get("/users")
@@ -31,6 +35,7 @@ def list_users(db: Session = Depends(get_db), admin: User = Depends(require_admi
             "role": u.role,
             "created_at": u.created_at.isoformat() if u.created_at else None,
             "api_count": counts.get(u.id, 0),
+            "api_quota": u.api_quota,
         }
         for u in users
     ]
@@ -49,6 +54,17 @@ def set_role(user_id: int, payload: RoleUpdate, db: Session = Depends(get_db),
     return {"id": target.id, "email": target.email, "role": target.role}
 
 
+@router.patch("/users/{user_id}/quota")
+def set_quota(user_id: int, payload: QuotaUpdate, db: Session = Depends(get_db),
+              admin: User = Depends(require_admin)):
+    target = db.get(User, user_id)
+    if not target:
+        raise HTTPException(404, "User not found")
+    target.api_quota = payload.api_quota
+    db.commit()
+    return {"id": target.id, "api_quota": target.api_quota}
+
+
 @router.delete("/users/{user_id}", status_code=204)
 def delete_user(user_id: int, db: Session = Depends(get_db),
                 admin: User = Depends(require_admin)):
@@ -60,6 +76,8 @@ def delete_user(user_id: int, db: Session = Depends(get_db),
     api_ids = [r[0] for r in db.query(MonitoredAPI.id).filter(MonitoredAPI.user_id == user_id).all()]
     if api_ids:
         db.query(CheckResult).filter(CheckResult.api_id.in_(api_ids)).delete(synchronize_session=False)
+        db.query(Incident).filter(Incident.api_id.in_(api_ids)).delete(synchronize_session=False)
+        db.query(AlertRule).filter(AlertRule.api_id.in_(api_ids)).delete(synchronize_session=False)
         db.query(MonitoredAPI).filter(MonitoredAPI.id.in_(api_ids)).delete(synchronize_session=False)
     db.delete(target)
     db.commit()

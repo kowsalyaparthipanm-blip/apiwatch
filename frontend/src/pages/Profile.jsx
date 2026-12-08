@@ -1,16 +1,17 @@
-import { useState } from 'react'
-import { updateEmail, changePassword, getRole } from '../lib/api'
+import { useEffect, useState } from 'react'
+import { updateEmail, changePassword, getRole, getQuota } from '../lib/api'
 
 function Msg({ m }) {
   if (!m) return null
   return (
-    <p className={`mt-3 text-sm ${m.ok ? 'text-green-600' : 'text-red-600'}`}>{m.text}</p>
+    <p className="text-sm" style={{ color: m.ok ? 'var(--ok-fg)' : 'var(--err-fg)' }}>{m.text}</p>
   )
 }
 
 export default function Profile() {
   const role = getRole()
-  const [email, setEmail] = useState(localStorage.getItem('email') || '')
+  const [current, setCurrent] = useState(localStorage.getItem('email') || '')
+  const [email, setEmail] = useState('')
   const [emailPw, setEmailPw] = useState('')
   const [emailMsg, setEmailMsg] = useState(null)
 
@@ -18,6 +19,11 @@ export default function Profile() {
   const [newPw, setNewPw] = useState('')
   const [confirmPw, setConfirmPw] = useState('')
   const [pwMsg, setPwMsg] = useState(null)
+  const [quota, setQuota] = useState(null)
+
+  useEffect(() => {
+    getQuota().then(setQuota).catch(() => {})
+  }, [])
 
   async function onEmail(e) {
     e.preventDefault()
@@ -25,7 +31,8 @@ export default function Profile() {
     try {
       const u = await updateEmail(email, emailPw)
       localStorage.setItem('email', u.email)
-      setEmail(u.email)
+      setCurrent(u.email)
+      setEmail('')
       setEmailPw('')
       setEmailMsg({ ok: true, text: 'Email updated.' })
     } catch (err) {
@@ -49,48 +56,72 @@ export default function Profile() {
     }
   }
 
+  const initials = (current[0] || '?').toUpperCase() + (current.split('@')[0][1] || '').toUpperCase()
+
   return (
-    <div>
-      <h1 className="text-3xl font-bold mb-6">Profile</h1>
+    <div className="max-w-3xl mx-auto flex flex-col gap-6">
+      <h1 className="text-3xl font-bold tracking-tight">Profile</h1>
 
-      <div className="bg-white rounded-xl shadow p-4 mb-6 max-w-lg">
-        <p className="text-sm text-gray-500">Signed in as</p>
-        <p className="font-semibold">
-          {localStorage.getItem('email')}
-          {role && <span className="ml-2 text-xs bg-gray-200 rounded px-2 py-0.5">{role}</span>}
-        </p>
-      </div>
+      <section className="card card-indigo flex items-center justify-between gap-4" style={{ padding: 24 }}>
+        <div className="flex items-center gap-4">
+          <div className="brand-gradient w-12 h-12 rounded-full text-white flex items-center justify-center text-lg font-semibold">
+            {initials}
+          </div>
+          <div>
+            <p className="font-semibold">Signed in as {current}</p>
+            <p className="text-[13px] muted capitalize">
+              Role: {role}
+              {quota && quota.quota != null && <> · Plan quota: {quota.used} / {quota.quota} APIs</>}
+            </p>
+          </div>
+        </div>
+        <span className="pill pill-ok">Active</span>
+      </section>
 
-      <form onSubmit={onEmail} className="bg-white rounded-xl shadow p-4 mb-6 max-w-lg">
-        <h2 className="font-semibold mb-3">Change email</h2>
-        <label className="block text-xs text-gray-500">New email</label>
-        <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)}
-          className="border rounded px-2 py-1 w-full mb-3" />
-        <label className="block text-xs text-gray-500">Current password</label>
-        <input type="password" required minLength={6} value={emailPw}
-          onChange={(e) => setEmailPw(e.target.value)}
-          className="border rounded px-2 py-1 w-full mb-3" />
-        <button className="bg-blue-600 text-white px-4 py-1.5 rounded text-sm">Update email</button>
-        <Msg m={emailMsg} />
-      </form>
+      <section className="card card-pink flex flex-col gap-4" style={{ padding: 24 }}>
+        <h2 className="font-semibold">Change email</h2>
+        <form onSubmit={onEmail} className="flex flex-col gap-4">
+          <label className="flex flex-col gap-1.5">
+            <span className="label">New email address</span>
+            <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)}
+              className="field" placeholder="new.email@example.com" />
+          </label>
+          <label className="flex flex-col gap-1.5">
+            <span className="label">Current password</span>
+            <input type="password" required minLength={6} value={emailPw}
+              onChange={(e) => setEmailPw(e.target.value)} className="field" />
+          </label>
+          <Msg m={emailMsg} />
+          <div className="flex justify-end">
+            <button className="btn-primary">Update email</button>
+          </div>
+        </form>
+      </section>
 
-      <form onSubmit={onPassword} className="bg-white rounded-xl shadow p-4 max-w-lg">
-        <h2 className="font-semibold mb-3">Change password</h2>
-        <label className="block text-xs text-gray-500">Current password</label>
-        <input type="password" required minLength={6} value={oldPw}
-          onChange={(e) => setOldPw(e.target.value)}
-          className="border rounded px-2 py-1 w-full mb-3" />
-        <label className="block text-xs text-gray-500">New password</label>
-        <input type="password" required minLength={6} maxLength={72} value={newPw}
-          onChange={(e) => setNewPw(e.target.value)}
-          className="border rounded px-2 py-1 w-full mb-3" />
-        <label className="block text-xs text-gray-500">Confirm new password</label>
-        <input type="password" required minLength={6} maxLength={72} value={confirmPw}
-          onChange={(e) => setConfirmPw(e.target.value)}
-          className="border rounded px-2 py-1 w-full mb-3" />
-        <button className="bg-blue-600 text-white px-4 py-1.5 rounded text-sm">Update password</button>
-        <Msg m={pwMsg} />
-      </form>
+      <section className="card card-teal flex flex-col gap-4" style={{ padding: 24 }}>
+        <h2 className="font-semibold">Change password</h2>
+        <form onSubmit={onPassword} className="flex flex-col gap-4">
+          <label className="flex flex-col gap-1.5">
+            <span className="label">Current password</span>
+            <input type="password" required minLength={6} value={oldPw}
+              onChange={(e) => setOldPw(e.target.value)} className="field" />
+          </label>
+          <label className="flex flex-col gap-1.5">
+            <span className="label">New password</span>
+            <input type="password" required minLength={6} maxLength={72} value={newPw}
+              onChange={(e) => setNewPw(e.target.value)} className="field" />
+          </label>
+          <label className="flex flex-col gap-1.5">
+            <span className="label">Confirm new password</span>
+            <input type="password" required minLength={6} maxLength={72} value={confirmPw}
+              onChange={(e) => setConfirmPw(e.target.value)} className="field" />
+          </label>
+          <Msg m={pwMsg} />
+          <div className="flex justify-end">
+            <button className="btn-primary">Update password</button>
+          </div>
+        </form>
+      </section>
     </div>
   )
 }

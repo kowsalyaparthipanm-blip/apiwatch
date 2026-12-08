@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { apiFetch, getAllIncidents, getAllRules } from '../lib/api'
+import {
+  apiFetch, getAllIncidents, getAllRules, updateApi, deleteApi, setUserQuota,
+} from '../lib/api'
 import AdminOverview from './AdminOverview'
 import AdminSidebar, { ADMIN_SECTIONS } from '../components/AdminSidebar'
 
@@ -91,6 +93,56 @@ export default function Admin() {
     loadAlerts()
   }
 
+  async function changeQuota(u) {
+    const v = window.prompt(`API quota for ${u.email}`, u.api_quota)
+    if (v === null) return
+    setError(null)
+    try {
+      await setUserQuota(u.id, Number(v))
+      load()
+    } catch (e) {
+      setError(e.message)
+    }
+  }
+
+  async function toggleApi(a) {
+    setError(null)
+    try {
+      await updateApi(a.id, { is_active: !a.is_active })
+      load()
+    } catch (e) {
+      setError(e.message)
+    }
+  }
+
+  async function editApi(a) {
+    const name = window.prompt('API name', a.name)
+    if (name === null) return
+    const url = window.prompt('API URL', a.url)
+    if (url === null) return
+    const interval = window.prompt('Interval (seconds, min 10)', a.interval_seconds)
+    if (interval === null) return
+    setError(null)
+    try {
+      await updateApi(a.id, { name, url, interval_seconds: Number(interval) })
+      load()
+    } catch (e) {
+      setError(e.message)
+    }
+  }
+
+  async function removeApi(a) {
+    if (!window.confirm(`Delete "${a.name}" and all its data?`)) return
+    setError(null)
+    try {
+      await deleteApi(a.id)
+      load()
+      loadAlerts()
+    } catch (e) {
+      setError(e.message)
+    }
+  }
+
   // api_id -> {name, owner}
   const apiMap = Object.fromEntries(apis.map((a) => [a.id, a]))
   const openCount = incidents.filter((i) => i.status === 'open').length
@@ -102,7 +154,7 @@ export default function Admin() {
       {error && <p className="text-red-600 mb-4">{error}</p>}
       {loading && <p className="text-gray-500 mb-4">Loading...</p>}
 
-      <div className="flex flex-col md:flex-row gap-6">
+      <div className="flex flex-row gap-6 items-start">
         <AdminSidebar active={section} onSelect={select} openIncidents={openCount} />
 
         <div className="flex-1 min-w-0">
@@ -116,7 +168,7 @@ export default function Admin() {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="text-left text-gray-500">
-                    <th className="py-1">Email</th><th>Role</th><th>APIs</th><th>Joined</th><th>Actions</th>
+                    <th className="py-1">Email</th><th>Role</th><th>APIs / quota</th><th>Joined</th><th>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -126,7 +178,17 @@ export default function Admin() {
                       <tr key={u.id} className="border-t">
                         <td className="py-2">{u.email}{isMe && <span className="text-gray-400"> (you)</span>}</td>
                         <td><RoleBadge role={u.role} /></td>
-                        <td>{u.api_count}</td>
+                        <td>
+                          {u.api_count} / {u.role === 'admin' ? '∞' : u.api_quota}
+                          {u.role !== 'admin' && (
+                            <button
+                              onClick={() => changeQuota(u)}
+                              className="ml-2 text-xs text-blue-600 hover:underline"
+                            >
+                              change
+                            </button>
+                          )}
+                        </td>
                         <td>{u.created_at ? new Date(u.created_at).toLocaleDateString() : '-'}</td>
                         <td>
                           {!isMe && (
@@ -157,6 +219,7 @@ export default function Admin() {
                 <thead>
                   <tr className="text-left text-gray-500">
                     <th className="py-1">Name</th><th>URL</th><th>Owner</th><th>Interval</th>
+                    <th>Status</th><th>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -168,6 +231,28 @@ export default function Admin() {
                       <td className="break-all">{a.url}</td>
                       <td>{a.owner ?? '-'}</td>
                       <td>{a.interval_seconds}s</td>
+                      <td>
+                        <span
+                          className={`px-2 py-0.5 rounded text-xs ${
+                            a.is_active ? 'bg-green-100 text-green-700' : 'bg-gray-200 text-gray-600'
+                          }`}
+                        >
+                          {a.is_active ? 'Active' : 'Paused'}
+                        </span>
+                      </td>
+                      <td>
+                        <div className="flex gap-3 text-xs">
+                          <button onClick={() => editApi(a)} className="text-blue-600 hover:underline">
+                            Edit
+                          </button>
+                          <button onClick={() => toggleApi(a)} className="text-yellow-700 hover:underline">
+                            {a.is_active ? 'Pause' : 'Resume'}
+                          </button>
+                          <button onClick={() => removeApi(a)} className="text-red-600 hover:underline">
+                            Delete
+                          </button>
+                        </div>
+                      </td>
                     </tr>
                   ))}
                 </tbody>

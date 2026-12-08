@@ -86,6 +86,19 @@ export const changePassword = (old_password, new_password) =>
 export const getAdminStats = () => apiFetch('/admin/stats').then(parse)
 export const getAdminReport = (hours) =>
   apiFetch(`/admin/reports?hours=${hours}`).then(parse)
+
+// ---------- Admin API control / quota ----------
+
+export const getQuota = () => apiFetch('/apis/quota').then(parse)
+
+export const updateApi = (id, patch) =>
+  apiFetch(`/apis/${id}`, jsonOpts('PATCH', patch)).then(parse)
+
+export const deleteApi = (id) =>
+  apiFetch(`/apis/${id}`, { method: 'DELETE' }).then(parse)
+
+export const setUserQuota = (userId, api_quota) =>
+  apiFetch(`/admin/users/${userId}/quota`, jsonOpts('PATCH', { api_quota })).then(parse)
 // ---------- Performance analysis ----------
 
 export const getAnalysis = (apiId, hours) =>
@@ -122,3 +135,4 @@ export async function pingServer(timeoutMs = 90000) {
   }
   return false
 }
+

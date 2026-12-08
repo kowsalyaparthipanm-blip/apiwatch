@@ -1,13 +1,27 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { apiFetch, setSession, pingServer } from '../lib/api'
+import AuthShell from '../components/AuthShell'
 
 const MAX_WAIT = 15
+
+function Banner({ tone, icon, title, children }) {
+  return (
+    <div role="status" className={`banner banner-${tone}`}>
+      <span className="material-symbols-outlined" style={{ fontSize: 20, color: 'var(--accent)' }}>{icon}</span>
+      <div className="flex-1">
+        <p className="text-sm font-semibold" style={{ color: 'var(--accent)' }}>{title}</p>
+        <p className="text-[13px] muted">{children}</p>
+      </div>
+    </div>
+  )
+}
 
 export default function Login() {
   const [mode, setMode] = useState('login')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [showPw, setShowPw] = useState(false)
   const [role, setRole] = useState('user')
   const [adminCode, setAdminCode] = useState('')
   const [error, setError] = useState(null)
@@ -68,83 +82,93 @@ export default function Login() {
     }
   }
 
+  const banner = waiting ? (
+    <Banner tone="info" icon="cloud_sync" title={`Server is waking up${dots}`}>
+      Cold-start workers are initializing. {seconds}s elapsed.
+    </Banner>
+  ) : slow ? (
+    <Banner tone="warn" icon="hourglass_top" title="Server is still starting">
+      You can try logging in now.
+    </Banner>
+  ) : server === 'failed' ? (
+    <Banner tone="err" icon="cloud_off" title="Server is not responding">
+      Please refresh the page and try again.
+    </Banner>
+  ) : null
+
   return (
-    <div className="min-h-screen bg-gray-100 flex items-center justify-center p-4">
-      <form onSubmit={submit} className="bg-white rounded-xl shadow p-8 w-full max-w-sm">
-        <h1 className="text-2xl font-bold mb-1">📡 APIWatch</h1>
-        <p className="text-gray-500 mb-6">
-          {mode === 'login' ? 'Log in to your account' : 'Create a new account'}
-        </p>
+    <AuthShell banner={banner}>
+      <div role="tablist" aria-label="Authentication mode" className="seg">
+        {['login', 'signup'].map((m) => (
+          <button
+            key={m}
+            type="button"
+            role="tab"
+            aria-selected={mode === m}
+            onClick={() => { setMode(m); setError(null) }}
+            className={`seg-btn ${mode === m ? 'active' : ''}`}
+          >
+            {m === 'login' ? 'Log in' : 'Sign up'}
+          </button>
+        ))}
+      </div>
 
-        <label className="text-xs text-gray-500">Email</label>
-        <input required type="email" value={email} onChange={(e) => setEmail(e.target.value)}
-          className="border rounded px-3 py-2 w-full mb-4" placeholder="you@example.com" />
+      <form onSubmit={submit} className="flex flex-col gap-4">
+        <label className="flex flex-col gap-1.5">
+          <span className="label">Email</span>
+          <input required type="email" value={email} onChange={(e) => setEmail(e.target.value)}
+            className="field" placeholder="you@example.com" />
+        </label>
 
-        <label className="text-xs text-gray-500">Password</label>
-        <input required type="password" minLength={6} value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          className="border rounded px-3 py-2 w-full mb-4" placeholder="Minimum 6 characters" />
-
-        {mode === 'login' && (
-          <p className="text-right text-sm -mt-2 mb-4">
-            <Link to="/forgot-password" className="text-blue-600 hover:underline">
-              Forgot password?
-            </Link>
-          </p>
-        )}
+        <label className="flex flex-col gap-1.5">
+          <span className="label">Password</span>
+          <div className="relative flex items-center">
+            <input required type={showPw ? 'text' : 'password'} minLength={6} value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className="field" style={{ paddingRight: 40 }} placeholder="Minimum 6 characters" />
+            <button type="button" onClick={() => setShowPw(!showPw)}
+              aria-label="Toggle password visibility" className="absolute right-3 muted">
+              <span className="material-symbols-outlined" style={{ fontSize: 18 }}>
+                {showPw ? 'visibility_off' : 'visibility'}
+              </span>
+            </button>
+          </div>
+        </label>
 
         {mode === 'signup' && (
           <>
-            <label className="text-xs text-gray-500">Sign up as</label>
-            <select value={role} onChange={(e) => setRole(e.target.value)}
-              className="border rounded px-3 py-2 w-full mb-4 bg-white">
-              <option value="user">User</option>
-              <option value="admin">Admin</option>
-            </select>
-
+            <label className="flex flex-col gap-1.5">
+              <span className="label">Sign up as</span>
+              <select value={role} onChange={(e) => setRole(e.target.value)} className="field">
+                <option value="user">User</option>
+                <option value="admin">Admin</option>
+              </select>
+            </label>
             {role === 'admin' && (
-              <>
-                <label className="text-xs text-gray-500">Admin code</label>
+              <label className="flex flex-col gap-1.5">
+                <span className="label">Admin code</span>
                 <input required type="password" value={adminCode}
                   onChange={(e) => setAdminCode(e.target.value)}
-                  className="border rounded px-3 py-2 w-full mb-4" placeholder="Enter the admin code" />
-              </>
+                  className="field" placeholder="Enter the admin code" />
+              </label>
             )}
           </>
         )}
 
-        {waiting && (
-          <div className="flex items-center gap-3 bg-blue-50 text-blue-700 rounded p-3 mb-4 text-sm">
-            <span className="w-4 h-4 shrink-0 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" />
-            <span>Server is waking up{dots} {seconds}s</span>
+        {mode === 'login' && (
+          <div className="flex justify-end">
+            <Link to="/forgot-password" className="text-xs font-medium text-brand-indigo hover:underline">
+              Forgot password?
+            </Link>
           </div>
         )}
-        {slow && (
-          <p className="bg-yellow-50 text-yellow-700 rounded p-3 mb-4 text-sm">
-            Server is still starting. You can try now.
-          </p>
-        )}
-        {server === 'failed' && (
-          <p className="bg-red-50 text-red-700 rounded p-3 mb-4 text-sm">
-            Server is not responding. Please refresh and try again.
-          </p>
-        )}
 
-        {error && <p className="text-red-600 text-sm mb-3">{error}</p>}
+        {error && <p className="text-sm" style={{ color: 'var(--err-fg)' }}>{error}</p>}
 
-        <button disabled={busy || waiting}
-          className="bg-blue-600 text-white w-full py-2 rounded disabled:opacity-50">
-          {waiting ? `Please wait${dots}` : busy ? 'Please wait...' : mode === 'login' ? 'Log in' : 'Sign up'}
+        <button disabled={busy || waiting} className="btn-primary w-full">
+          {waiting ? `Please wait${dots}` : busy ? 'Please wait...' : mode === 'login' ? 'Log in' : 'Create account'}
         </button>
-
-        <p className="text-sm text-gray-500 mt-4 text-center">
-          {mode === 'login' ? "Don't have an account? " : 'Already have an account? '}
-          <button type="button" className="text-blue-600 hover:underline"
-            onClick={() => { setMode(mode === 'login' ? 'signup' : 'login'); setError(null) }}>
-            {mode === 'login' ? 'Sign up' : 'Log in'}
-          </button>
-        </p>
       </form>
-    </div>
+    </AuthShell>
   )
 }

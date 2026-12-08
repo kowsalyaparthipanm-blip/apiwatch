@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { resetPassword } from '../lib/api'
+import AuthShell from '../components/AuthShell'
 
 export default function ResetPassword() {
   const [params] = useSearchParams()
@@ -31,40 +32,43 @@ export default function ResetPassword() {
   }
 
   return (
-    <div className="min-h-screen bg-gray-100 flex items-center justify-center p-4">
-      <form onSubmit={submit} className="bg-white rounded-xl shadow p-8 w-full max-w-sm">
-        <h1 className="text-2xl font-bold mb-1">Reset password</h1>
-        <p className="text-gray-500 mb-6 text-sm">Choose a new password.</p>
+    <AuthShell>
+      <div>
+        <h1 className="text-2xl font-semibold">Reset password</h1>
+        <p className="text-sm muted mt-1">Choose a new password.</p>
+      </div>
 
-        {!token && <p className="text-red-600 text-sm mb-3">Reset link is missing its token.</p>}
+      <form onSubmit={submit} className="flex flex-col gap-4">
+        {!token && <p className="text-sm" style={{ color: 'var(--err-fg)' }}>Reset link is missing its token.</p>}
 
-        <label className="text-xs text-gray-500">New password</label>
-        <input required type="password" minLength={6} maxLength={72} value={pw}
-          onChange={(e) => setPw(e.target.value)}
-          className="border rounded px-3 py-2 w-full mb-4" placeholder="Minimum 6 characters" />
+        <label className="flex flex-col gap-1.5">
+          <span className="label">New password</span>
+          <input required type="password" minLength={6} maxLength={72} value={pw}
+            onChange={(e) => setPw(e.target.value)} className="field" placeholder="Minimum 6 characters" />
+        </label>
 
-        <label className="text-xs text-gray-500">Confirm new password</label>
-        <input required type="password" minLength={6} maxLength={72} value={confirm}
-          onChange={(e) => setConfirm(e.target.value)}
-          className="border rounded px-3 py-2 w-full mb-4" />
+        <label className="flex flex-col gap-1.5">
+          <span className="label">Confirm new password</span>
+          <input required type="password" minLength={6} maxLength={72} value={confirm}
+            onChange={(e) => setConfirm(e.target.value)} className="field" />
+        </label>
 
         {msg && (
-          <p className={`text-sm mb-3 ${msg.ok ? 'text-green-600' : 'text-red-600'}`}>{msg.text}</p>
+          <p className="text-sm" style={{ color: msg.ok ? 'var(--ok-fg)' : 'var(--err-fg)' }}>{msg.text}</p>
         )}
 
         {!done && (
-          <button disabled={busy || !token}
-            className="bg-blue-600 text-white w-full py-2 rounded disabled:opacity-50">
+          <button disabled={busy || !token} className="btn-primary w-full">
             {busy ? 'Saving...' : 'Update password'}
           </button>
         )}
-
-        <p className="text-sm text-center mt-4">
-          <Link to="/login" className="text-blue-600 hover:underline">
-            {done ? 'Go to login' : 'Back to login'}
-          </Link>
-        </p>
       </form>
-    </div>
+
+      <p className="text-sm text-center">
+        <Link to="/login" className="font-medium text-brand-indigo hover:underline">
+          {done ? 'Go to login' : 'Back to login'}
+        </Link>
+      </p>
+    </AuthShell>
   )
 }

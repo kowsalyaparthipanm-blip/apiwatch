@@ -1,13 +1,10 @@
-import { useState } from 'react'
 import { Link, NavLink, useNavigate } from 'react-router-dom'
 import { clearSession, getRole } from '../lib/api'
-import { getTheme, applyTheme } from '../lib/theme'
+import ThemeToggle from './ThemeToggle'
 
 const linkCls = ({ isActive }) =>
-  `px-3 py-1.5 rounded-lg text-sm transition ${
-    isActive
-      ? 'bg-white/25 text-white font-semibold'
-      : 'text-white/80 hover:bg-white/15 hover:text-white'
+  `text-sm font-semibold text-white underline-offset-4 ${
+    isActive ? 'underline' : 'opacity-90 hover:underline hover:opacity-100'
   }`
 
 export default function Navbar() {
@@ -15,13 +12,6 @@ export default function Navbar() {
   const email = localStorage.getItem('email')
   const role = getRole()
   const isAdmin = role === 'admin'
-  const [theme, setTheme] = useState(getTheme)
-
-  function toggleTheme() {
-    const next = theme === 'dark' ? 'light' : 'dark'
-    applyTheme(next)
-    setTheme(next)
-  }
 
   function logout() {
     clearSession()
@@ -29,41 +19,41 @@ export default function Navbar() {
   }
 
   return (
-    <nav className="app-navbar sticky top-0 z-10 shadow-lg">
-      <div className="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <Link to={isAdmin ? '/admin' : '/'} className="text-xl font-extrabold text-white mr-2">
-            📡 APIWatch
+    <header className="brand-gradient sticky top-0 z-30 text-white shadow-sm">
+      <div className="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between gap-4">
+        <div className="flex items-center gap-6">
+          <Link to={isAdmin ? '/admin' : '/'} className="flex items-center gap-2">
+            <span className="text-xl" aria-hidden="true">📡</span>
+            <span className="text-lg font-semibold">APIWatch</span>
           </Link>
-          {isAdmin ? (
-            <NavLink to="/admin" className={linkCls}>Admin</NavLink>
-          ) : (
-            <NavLink to="/" end className={linkCls}>Dashboard</NavLink>
-          )}
-          <NavLink to="/profile" className={linkCls}>Profile</NavLink>
+          <nav className="hidden sm:flex items-center gap-4">
+            {isAdmin ? (
+              <NavLink to="/admin" className={linkCls}>Admin</NavLink>
+            ) : (
+              <NavLink to="/" end className={linkCls}>Dashboard</NavLink>
+            )}
+            <NavLink to="/profile" className={linkCls}>Profile</NavLink>
+          </nav>
         </div>
-        <div className="flex items-center gap-3 text-sm text-white">
-          <button
-            onClick={toggleTheme}
-            title="Toggle dark mode"
-            className="px-2 py-1 rounded-lg hover:bg-white/20 text-base"
-          >
-            {theme === 'dark' ? '☀️' : '🌙'}
-          </button>
-          <span className="hidden sm:inline text-white/90">{email}</span>
+
+        <div className="flex items-center gap-2">
+          <ThemeToggle />
+          <span className="hidden md:inline text-[13px]">{email}</span>
           {role && (
-            <span className="text-xs bg-white/25 rounded-full px-2.5 py-0.5 font-medium">
+            <span className="px-2.5 py-0.5 rounded-full text-xs font-medium capitalize"
+              style={{ background: 'var(--surface)', color: 'var(--text)' }}>
               {role}
             </span>
           )}
           <button
             onClick={logout}
-            className="bg-white/20 hover:bg-white/30 rounded-lg px-3 py-1 font-medium"
+            className="px-3 py-1.5 rounded-lg text-xs font-medium"
+            style={{ background: 'var(--surface)', color: 'var(--text)' }}
           >
             Logout
           </button>
         </div>
       </div>
-    </nav>
+    </header>
   )
 }
