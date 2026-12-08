@@ -3,9 +3,10 @@ import logging
 import httpx
 from datetime import datetime, timezone
 from apscheduler.schedulers.background import BackgroundScheduler
+from sqlalchemy import or_
 
 from .database import SessionLocal
-from .models import MonitoredAPI, CheckResult
+from .models import MonitoredAPI, CheckResult, User
 from .alert_engine import evaluate_rules
 
 logger = logging.getLogger("apiwatch.checker")
@@ -47,7 +48,12 @@ def run_due_checks():
     """Runs every 5 seconds; checks only APIs whose interval has elapsed."""
     db = SessionLocal()
     try:
-        apis = db.query(MonitoredAPI).filter(MonitoredAPI.is_active.is_(True)).all()
+        # skip paused APIs and APIs owned by suspended users
+        apis = (db.query(MonitoredAPI)
+                .outerjoin(User, User.id == MonitoredAPI.user_id)
+                .filter(MonitoredAPI.is_active.is_(True),
+                        or_(User.id.is_(None), User.is_active.is_(True)))
+                .all())
         now = time.monotonic()
         for api in apis:
             last = _last_run.get(api.id, 0)
@@ -67,7 +73,6 @@ def run_due_checks():
                 logger.exception("Saving check failed for api %s", api.id)
                 continue
 
-            # Alerts: failure aanaalum checker loop nikkaadhu
             try:
                 evaluate_rules(db, api)
             except Exception:

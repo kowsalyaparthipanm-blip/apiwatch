@@ -163,6 +163,17 @@ body {
   /* inset panel (chart wrapper) */
   .inset { background: var(--surface-subtle); border: 1px solid var(--outline-variant); border-radius: 8px; padding: 16px; }
 
+  /* small action buttons used in table rows */
+  .btn-sm { display: inline-flex; align-items: center; padding: 4px 10px; border-radius: 6px; font-size: 12px; font-weight: 500;
+    color: var(--text); background: var(--surface); border: 1px solid var(--outline); transition: background 0.15s ease-out; }
+  .btn-sm:hover { background: var(--surface-elevated); }
+  .btn-sm-primary { color: var(--info-fg); background: var(--info-bg); border-color: transparent; }
+  .btn-sm-primary:hover { background: var(--info-bg); filter: brightness(0.96); }
+  .btn-sm-warn { color: var(--warn-fg); background: var(--warn-bg); border-color: transparent; }
+  .btn-sm-warn:hover { background: var(--warn-bg); filter: brightness(0.96); }
+  .btn-sm-danger { color: var(--err-fg); background: var(--err-bg); border-color: transparent; }
+  .btn-sm-danger:hover { background: var(--err-bg); filter: brightness(0.96); }
+
   /* admin sidebar */
   .side-link { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 8px;
     font-size: 14px; font-weight: 600; color: var(--muted); text-align: left; width: 100%; }

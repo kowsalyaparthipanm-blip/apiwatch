@@ -2,11 +2,17 @@ import { Routes, Route, Navigate } from 'react-router-dom'
 import Dashboard from './pages/Dashboard'
 import ApiDetail from './pages/ApiDetail'
 import Login from './pages/Login'
-import Admin from './pages/Admin'
 import Profile from './pages/Profile'
 import ForgotPassword from './pages/ForgotPassword'
 import ResetPassword from './pages/ResetPassword'
+import AdminOverview from './pages/AdminOverview'
+import AdminUsers from './pages/AdminUsers'
+import AdminApis from './pages/AdminApis'
+import AdminIncidents from './pages/AdminIncidents'
+import AdminAudit from './pages/AdminAudit'
+import AdminMl from './pages/AdminMl'
 import Layout from './components/Layout'
+import AdminShell from './components/AdminShell'
 import { getToken, getRole } from './lib/api'
 
 function Protected({ children }) {
@@ -22,7 +28,7 @@ function UserHome({ children }) {
 
 function AdminOnly({ children }) {
   if (!getToken()) return <Navigate to="/login" replace />
-  return getRole() === 'admin' ? <Layout>{children}</Layout> : <Navigate to="/" replace />
+  return getRole() === 'admin' ? <AdminShell>{children}</AdminShell> : <Navigate to="/" replace />
 }
 
 export default function App() {
@@ -31,10 +37,17 @@ export default function App() {
       <Route path="/login" element={<Login />} />
       <Route path="/forgot-password" element={<ForgotPassword />} />
       <Route path="/reset-password" element={<ResetPassword />} />
+
       <Route path="/" element={<UserHome><Dashboard /></UserHome>} />
       <Route path="/apis/:id" element={<Protected><ApiDetail /></Protected>} />
       <Route path="/profile" element={<Protected><Profile /></Protected>} />
-      <Route path="/admin" element={<AdminOnly><Admin /></AdminOnly>} />
+
+      <Route path="/admin" element={<AdminOnly><AdminOverview /></AdminOnly>} />
+      <Route path="/admin/users" element={<AdminOnly><AdminUsers /></AdminOnly>} />
+      <Route path="/admin/apis" element={<AdminOnly><AdminApis /></AdminOnly>} />
+      <Route path="/admin/incidents" element={<AdminOnly><AdminIncidents /></AdminOnly>} />
+      <Route path="/admin/audit" element={<AdminOnly><AdminAudit /></AdminOnly>} />
+      <Route path="/admin/ml" element={<AdminOnly><AdminMl /></AdminOnly>} />
     </Routes>
   )
 }

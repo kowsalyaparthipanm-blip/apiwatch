@@ -1,0 +1,114 @@
+import { useEffect, useState } from 'react'
+import Modal from '../components/Modal'
+import { getAdminUsers, setUserQuota, setUserStatus, setUserRole, deleteUser } from '../lib/api'
+
+function StatusPill({ u }) {
+  if (!u.is_active) return <span className="pill pill-paused">Suspended</span>
+  if (u.role !== 'admin' && u.api_count >= u.api_quota) return <span className="pill pill-warn">Quota full</span>
+  return <span className="pill pill-ok">Active</span>
+}
+
+export default function AdminUsers() {
+  const me = localStorage.getItem('email')
+  const [users, setUsers] = useState([])
+  const [error, setError] = useState(null)
+  const [quotaFor, setQuotaFor] = useState(null)
+  const [quotaVal, setQuotaVal] = useState('')
+
+  const load = () => getAdminUsers().then(setUsers).catch((e) => setError(e.message))
+  useEffect(() => { load() }, [])
+
+  async function run(fn) {
+    setError(null)
+    try { await fn(); await load() } catch (e) { setError(e.message) }
+  }
+
+  const suspend = (u) => run(() => setUserStatus(u.id, !u.is_active))
+  const toggleRole = (u) => run(() => setUserRole(u.id, u.role === 'admin' ? 'user' : 'admin'))
+  const remove = (u) => {
+    if (!window.confirm(`Delete ${u.email}, their ${u.api_count} APIs and all check data?`)) return
+    run(() => deleteUser(u.id))
+  }
+
+  async function saveQuota(e) {
+    e.preventDefault()
+    await run(() => setUserQuota(quotaFor.id, Number(quotaVal)))
+    setQuotaFor(null)
+  }
+
+  return (
+    <>
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight">Users &amp; Quotas</h1>
+        <p className="text-[13px] muted">Manage user roles, account status, and API endpoint quotas across the platform.</p>
+      </div>
+      {error && <p style={{ color: 'var(--err-fg)' }}>{error}</p>}
+
+      <article className="card card-indigo overflow-hidden" style={{ padding: 0 }}>
+        <div className="overflow-x-auto">
+          <table className="tbl">
+            <thead>
+              <tr><th>User</th><th>Role</th><th>Status</th><th>APIs / quota</th><th>Joined</th><th>Actions</th></tr>
+            </thead>
+            <tbody>
+              {users.map((u) => {
+                const isMe = u.email === me
+                return (
+                  <tr key={u.id}>
+                    <td className="font-medium">{u.email}{isMe && <span className="muted"> (you)</span>}</td>
+                    <td>
+                      <span className={`pill ${u.role === 'admin' ? 'pill-info' : 'pill-paused'} capitalize`}>{u.role}</span>
+                    </td>
+                    <td><StatusPill u={u} /></td>
+                    <td className="mono text-xs">{u.api_count} / {u.role === 'admin' ? '∞' : u.api_quota}</td>
+                    <td className="text-xs muted">{u.created_at ? new Date(u.created_at).toLocaleDateString() : '-'}</td>
+                    <td>
+                      {isMe ? (
+                        <span className="text-xs muted">Protected</span>
+                      ) : (
+                        <div className="flex flex-wrap gap-2">
+                          {u.role !== 'admin' && (
+                            <button className="btn-sm btn-sm-primary"
+                              onClick={() => { setQuotaFor(u); setQuotaVal(String(u.api_quota)) }}>Edit quota</button>
+                          )}
+                          {u.role !== 'admin' && (
+                            <button className="btn-sm btn-sm-warn" onClick={() => suspend(u)}>
+                              {u.is_active ? 'Suspend' : 'Reactivate'}
+                            </button>
+                          )}
+                          <button className="btn-sm" onClick={() => toggleRole(u)}>
+                            {u.role === 'admin' ? 'Make user' : 'Make admin'}
+                          </button>
+                          <button className="btn-sm btn-sm-danger" onClick={() => remove(u)}>Delete</button>
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      </article>
+
+      {quotaFor && (
+        <Modal title="Edit API quota" onClose={() => setQuotaFor(null)}>
+          <form onSubmit={saveQuota} className="flex flex-col gap-4">
+            <p className="text-sm muted">
+              {quotaFor.email} currently uses {quotaFor.api_count} of {quotaFor.api_quota} APIs.
+            </p>
+            <label className="flex flex-col gap-1.5">
+              <span className="label">Maximum APIs (0 - 100)</span>
+              <input type="number" min="0" max="100" required className="field" value={quotaVal}
+                onChange={(e) => setQuotaVal(e.target.value)} />
+            </label>
+            <div className="flex justify-end gap-2">
+              <button type="button" className="btn-ghost" onClick={() => setQuotaFor(null)}>Cancel</button>
+              <button className="btn-primary">Save quota</button>
+            </div>
+          </form>
+        </Modal>
+      )}
+    </>
+  )
+}

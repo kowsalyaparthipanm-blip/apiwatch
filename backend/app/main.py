@@ -30,7 +30,7 @@ app.include_router(alerts.router)
 
 @app.on_event("startup")
 def startup():
-    Base.metadata.create_all(bind=engine)
+    Base.metadata.create_all(bind=engine)  # also creates the new audit_logs table
     with engine.begin() as conn:
         conn.execute(text(
             "SELECT create_hypertable('check_results', 'time', if_not_exists => TRUE);"
@@ -49,9 +49,13 @@ def startup():
             "WHERE id = (SELECT MIN(id) FROM users) "
             "AND NOT EXISTS (SELECT 1 FROM users WHERE role = 'admin');"
         ))
-                # migration: per-user API quota
+        # migration: per-user API quota
         conn.execute(text(
             "ALTER TABLE users ADD COLUMN IF NOT EXISTS api_quota INTEGER NOT NULL DEFAULT 5;"
+        ))
+        # migration: suspend / activate users
+        conn.execute(text(
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;"
         ))
     start_scheduler()
 

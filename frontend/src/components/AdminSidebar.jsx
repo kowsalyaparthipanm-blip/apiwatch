@@ -1,39 +1,44 @@
-export const ADMIN_SECTIONS = [
-  { key: 'overview', label: 'Overview', icon: '📊' },
-  { key: 'users', label: 'Users', icon: '👥' },
-  { key: 'apis', label: 'All APIs', icon: '🔌' },
-  { key: 'incidents', label: 'Incidents', icon: '🚨' },
-  { key: 'rules', label: 'Alert rules', icon: '🔔' },
+import { NavLink } from 'react-router-dom'
+
+const ITEMS = [
+  { to: '/admin', end: true, label: 'Overview', icon: 'dashboard' },
+  { to: '/admin/users', label: 'Users', icon: 'group' },
+  { to: '/admin/apis', label: 'All APIs', icon: 'dns' },
+  { to: '/admin/incidents', label: 'Incidents & Alerts', icon: 'report' },
+  { to: '/admin/audit', label: 'Audit log', icon: 'history' },
+  { to: '/admin/ml', label: 'ML health', icon: 'psychology' },
 ]
 
-export default function AdminSidebar({ active, onSelect, openIncidents = 0 }) {
+const cls = ({ isActive }) => `side-link ${isActive ? 'active' : ''}`
+
+export default function AdminSidebar({ openIncidents = 0 }) {
   return (
-    <aside className="w-60 shrink-0">
-      <div
-        className="bg-white rounded-xl shadow p-3 sticky top-20 flex flex-col gap-2"
-        style={{ minHeight: '75vh' }}
-      >
-        <p className="text-xs uppercase tracking-wider text-gray-400 px-3 pt-2 pb-1">Menu</p>
-        {ADMIN_SECTIONS.map((s) => (
-          <button
-            key={s.key}
-            onClick={() => onSelect(s.key)}
-            className={`flex items-center gap-3 px-4 py-4 rounded-lg text-base whitespace-nowrap text-left transition ${
-              active === s.key
-                ? 'admin-side-active font-semibold'
-                : 'text-gray-600 hover:bg-gray-100'
-            }`}
-          >
-            <span className="text-xl">{s.icon}</span>
-            <span className="flex-1">{s.label}</span>
-            {s.key === 'incidents' && openIncidents > 0 && (
-              <span className="text-xs bg-red-100 text-red-700 rounded-full px-2 py-0.5">
-                {openIncidents}
-              </span>
+    <>
+      {/* desktop sidebar */}
+      <aside className="hidden lg:flex lg:flex-col lg:w-60 shrink-0 gap-1 p-4"
+        style={{ background: 'var(--surface)', borderRight: '1px solid var(--outline-variant)' }}>
+        {ITEMS.map((i) => (
+          <NavLink key={i.to} to={i.to} end={i.end} className={cls}>
+            <span className="material-symbols-outlined" style={{ fontSize: 18 }}>{i.icon}</span>
+            <span className="flex-1">{i.label}</span>
+            {i.to === '/admin/incidents' && openIncidents > 0 && (
+              <span className="pill pill-err" style={{ padding: '0 6px' }}>{openIncidents}</span>
             )}
-          </button>
+          </NavLink>
         ))}
-      </div>
-    </aside>
+      </aside>
+
+      {/* mobile: horizontal scroll tabs */}
+      <nav className="lg:hidden flex gap-2 overflow-x-auto p-3"
+        style={{ background: 'var(--surface)', borderBottom: '1px solid var(--outline-variant)' }}>
+        {ITEMS.map((i) => (
+          <NavLink key={i.to} to={i.to} end={i.end} className={cls}
+            style={{ width: 'auto', whiteSpace: 'nowrap' }}>
+            <span className="material-symbols-outlined" style={{ fontSize: 18 }}>{i.icon}</span>
+            {i.label}
+          </NavLink>
+        ))}
+      </nav>
+    </>
   )
 }

@@ -2,6 +2,7 @@ from typing import List
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+from ..audit import log_action
 from ..auth import get_current_user, require_admin
 from ..database import get_db
 from ..models import MonitoredAPI, CheckResult, User, AlertRule, Incident
@@ -35,6 +36,7 @@ def create_api(payload: APICreate, db: Session = Depends(get_db),
         user_id=user.id,
     )
     db.add(api)
+    log_action(db, user.email, "API_ENDPOINT_CREATED", payload.name)
     db.commit()
     db.refresh(api)
     return api
@@ -64,12 +66,18 @@ def get_api(api_id: int, db: Session = Depends(get_db),
 def update_api(api_id: int, payload: APIUpdate, db: Session = Depends(get_db),
                admin: User = Depends(require_admin)):
     api = get_owned(db, api_id, admin)
-    for key, value in payload.model_dump(exclude_unset=True).items():
+    data = payload.model_dump(exclude_unset=True)
+    for key, value in data.items():
         if key == "url":
             value = str(value)
         if key == "method":
             value = value.upper()
         setattr(api, key, value)
+    if set(data) == {"is_active"}:
+        action = "API_MONITOR_RESUMED" if api.is_active else "API_MONITOR_PAUSED"
+    else:
+        action = "API_UPDATED"
+    log_action(db, admin.email, action, api.name)
     db.commit()
     db.refresh(api)
     return api
@@ -79,8 +87,10 @@ def update_api(api_id: int, payload: APIUpdate, db: Session = Depends(get_db),
 def delete_api(api_id: int, db: Session = Depends(get_db),
                admin: User = Depends(require_admin)):
     api = get_owned(db, api_id, admin)
+    name = api.name
     db.query(CheckResult).filter(CheckResult.api_id == api_id).delete()
     db.query(Incident).filter(Incident.api_id == api_id).delete()
     db.query(AlertRule).filter(AlertRule.api_id == api_id).delete()
     db.delete(api)
+    log_action(db, admin.email, "API_DELETED", name)
     db.commit()

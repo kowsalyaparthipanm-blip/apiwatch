@@ -20,6 +20,8 @@ class User(Base):
     role = Column(String, nullable=False, default="user", server_default="user")
     # max number of APIs a normal user may add (admins are unlimited)
     api_quota = Column(Integer, nullable=False, default=5, server_default="5")
+    # suspended users cannot log in and their APIs are not checked
+    is_active = Column(Boolean, nullable=False, default=True, server_default="true")
 
 
 class MonitoredAPI(Base):
@@ -71,3 +73,13 @@ class Incident(Base):
     reason = Column(Text)
     started_at = Column(DateTime(timezone=True), server_default=func.now())
     resolved_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class AuditLog(Base):
+    __tablename__ = "audit_logs"
+    id = Column(Integer, primary_key=True, index=True)
+    actor = Column(String, nullable=False)                 # who did it (email)
+    action = Column(String, nullable=False, index=True)    # e.g. USER_SUSPENDED
+    target = Column(String, nullable=True)                 # e.g. user email / API name
+    result = Column(String, nullable=False, default="Success")
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), index=True)
