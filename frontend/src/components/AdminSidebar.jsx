@@ -5,6 +5,7 @@ const ITEMS = [
   { to: '/admin/users', label: 'Users', icon: 'group' },
   { to: '/admin/apis', label: 'All APIs', icon: 'dns' },
   { to: '/admin/incidents', label: 'Incidents & Alerts', icon: 'report' },
+  { to: '/admin/forecast', label: 'Forecast', icon: 'trending_up' },
   { to: '/admin/audit', label: 'Audit log', icon: 'history' },
   { to: '/admin/system', label: 'System health', icon: 'monitor_heart' },
   { to: '/admin/ml', label: 'ML health', icon: 'psychology' },

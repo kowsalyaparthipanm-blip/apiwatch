@@ -73,6 +73,18 @@ class Incident(Base):
     reason = Column(Text)
     started_at = Column(DateTime(timezone=True), server_default=func.now())
     resolved_at = Column(DateTime(timezone=True), nullable=True)
+    # acknowledged = an admin has seen the incident and is working on it
+    acknowledged_at = Column(DateTime(timezone=True), nullable=True)
+    acknowledged_by = Column(String, nullable=True)           # admin email
+
+
+class IncidentNote(Base):
+    __tablename__ = "incident_notes"
+    id = Column(Integer, primary_key=True, index=True)
+    incident_id = Column(Integer, ForeignKey("incidents.id", ondelete="CASCADE"), index=True, nullable=False)
+    author = Column(String, nullable=False)                   # admin email
+    body = Column(Text, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
 
 
 class AuditLog(Base):

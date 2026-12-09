@@ -133,6 +133,7 @@ export const getAdminReport = (hours) =>
 export const getAdminRisk = () => apiFetch('/admin/risk').then(parse)
 export const getAdminUsers = () => apiFetch('/admin/users').then(parse)
 export const getAdminApis = () => apiFetch('/admin/apis').then(parse)
+export const getAdminForecast = () => apiFetch('/admin/forecast').then(parse)
 export const getSystemHealth = () => apiFetch('/admin/system').then(parse)
 
 // params: { action, result, hours, q, limit }; empty values are skipped
@@ -144,6 +145,14 @@ export const getAudit = (params = {}) => {
 }
 
 export const getAllIncidents = () => apiFetch('/alerts/incidents').then(parse)
+export const getIncidentStats = (hours = 168) =>
+  apiFetch(`/alerts/incidents/stats?hours=${hours}`).then(parse)
+export const ackIncident = (id) =>
+  apiFetch(`/alerts/incidents/${id}/ack`, { method: 'POST' }).then(parse)
+export const getIncidentNotes = (id) =>
+  apiFetch(`/alerts/incidents/${id}/notes`).then(parse)
+export const addIncidentNote = (id, body) =>
+  apiFetch(`/alerts/incidents/${id}/notes`, jsonOpts('POST', { body })).then(parse)
 export const getAllRules = () => apiFetch('/alerts/admin/rules').then(parse)
 
 export const setUserQuota = (userId, api_quota) =>

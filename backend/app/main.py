@@ -57,6 +57,13 @@ def startup():
         conn.execute(text(
             "ALTER TABLE users ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;"
         ))
+        # migration: incident acknowledge (notes live in the new incident_notes table)
+        conn.execute(text(
+            "ALTER TABLE incidents ADD COLUMN IF NOT EXISTS acknowledged_at TIMESTAMPTZ;"
+        ))
+        conn.execute(text(
+            "ALTER TABLE incidents ADD COLUMN IF NOT EXISTS acknowledged_by VARCHAR;"
+        ))
     start_scheduler()
 
 

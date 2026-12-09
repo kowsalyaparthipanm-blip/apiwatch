@@ -9,6 +9,7 @@ import {
 import PerformanceAnalysis from '../components/PerformanceAnalysis'
 import RiskPanel from '../components/RiskPanel'
 import ForecastPanel from '../components/ForecastPanel'
+import { fmtDuration } from '../lib/format'
 
 const RANGES = [
   { label: '1h', hours: 1 },
@@ -318,7 +319,7 @@ export default function ApiDetail() {
             ) : (
               <div className="overflow-x-auto">
                 <table className="tbl">
-                  <thead><tr><th>Status</th><th>Reason</th><th>Started</th><th>Resolved</th></tr></thead>
+                  <thead><tr><th>Status</th><th>Reason</th><th>Started</th><th>Resolved</th><th>Duration</th><th>Acknowledged</th></tr></thead>
                   <tbody>
                     {incidents.map((i) => (
                       <tr key={i.id}>
@@ -328,6 +329,8 @@ export default function ApiDetail() {
                         <td>{i.reason}</td>
                         <td className="mono text-xs">{fmt(i.started_at)}</td>
                         <td className="mono text-xs">{fmt(i.resolved_at)}</td>
+                        <td className="mono text-xs">{fmtDuration(i.duration_seconds)}{i.status === 'open' ? ' (ongoing)' : ''}</td>
+                        <td className="text-xs">{i.acknowledged_at ? <span className="pill pill-info">Acknowledged</span> : <span className="muted">-</span>}</td>
                       </tr>
                     ))}
                   </tbody>

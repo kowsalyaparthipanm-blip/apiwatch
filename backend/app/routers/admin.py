@@ -13,6 +13,7 @@ from ..audit import log_action
 from ..auth import require_admin
 from ..checker import state as checker_state
 from ..database import get_db
+from ..predict import forecast as predict_forecast
 from ..emailer import stats as email_stats, configured as smtp_configured
 from ..models import User, MonitoredAPI, CheckResult, Incident, AlertRule, AuditLog
 
@@ -453,5 +454,66 @@ def system_health(db: Session = Depends(get_db), admin: User = Depends(require_a
             "failed": email_stats["failed"],
             "last_error": email_stats["last_error"],
             "last_sent_at": email_stats["last_sent_at"],
+        },
+    }
+
+
+# ---------------- fleet forecast (predictions for every API) ----------------
+
+FORECAST_ROWS = text("""
+    SELECT time, response_time_ms, success
+    FROM check_results
+    WHERE api_id = :api_id AND time > now() - interval '6 hours'
+    ORDER BY time ASC
+""")
+
+
+@router.get("/forecast")
+def fleet_forecast(db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    """Next-hour prediction for every active API + a simple storage projection."""
+    apis = (
+        db.query(MonitoredAPI, User.email)
+        .outerjoin(User, User.id == MonitoredAPI.user_id)
+        .filter(MonitoredAPI.is_active.is_(True))
+        .order_by(MonitoredAPI.id).all()
+    )
+    items = []
+    for a, owner in apis:
+        res = predict_forecast(db.execute(FORECAST_ROWS, {"api_id": a.id}).all())
+        item = {"api_id": a.id, "name": a.name, "owner": owner, "ready": res["ready"]}
+        if res["ready"]:
+            item.update({
+                "trend": res["trend"],
+                "change_percent": res["change_percent"],
+                "predicted_fail_percent": res["predicted_fail_percent"],
+                "downtime_risk": res["downtime_risk"],
+                "risk_level": res["risk_level"],
+                "current_ms": res["history"][-1]["avg_ms"] if res["history"] else None,
+                "predicted_ms": res["forecast"][-1]["predicted_ms"] if res["forecast"] else None,
+            })
+        else:
+            item.update({"buckets": res.get("buckets", 0), "needed": res.get("needed")})
+        items.append(item)
+
+    # storage projection from the average checks per day
+    days = [r.checks for r in db.execute(PER_DAY_SQL).all()]
+    if len(days) >= 2:
+        days = days[:-1]  # the last day is only partly done
+    per_day = round(sum(days) / len(days)) if days else 0
+    total_rows = db.query(func.count(CheckResult.api_id)).scalar() or 0
+    try:
+        size = db.execute(text("SELECT pg_database_size(current_database())")).scalar()
+    except Exception:
+        db.rollback()
+        size = None
+    bytes_per_row = (size / total_rows) if size and total_rows else None
+    projected_rows = total_rows + per_day * 30
+    return {
+        "apis": items,
+        "capacity": {
+            "checks_per_day": per_day,
+            "total_checks": total_rows,
+            "projected_rows_30d": projected_rows,
+            "projected_size_30d_bytes": int(bytes_per_row * projected_rows) if bytes_per_row else None,
         },
     }

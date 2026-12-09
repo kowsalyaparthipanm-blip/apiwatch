@@ -1,11 +1,13 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Optional, Literal
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 from .. import models
+from ..audit import log_action
 from ..database import get_db
-from ..auth import get_current_user
+from ..auth import get_current_user, require_admin
 
 router = APIRouter(prefix="/alerts", tags=["alerts"])
 
@@ -70,7 +72,7 @@ def delete_rule(rule_id: int, db: Session = Depends(get_db), user=Depends(get_cu
         raise HTTPException(404, "Rule not found")
     _own_api(db, rule.api_id, user)
 
-    # rule poga pogudhu, so adhoda open incidents-a close pannidrom
+    # the rule is going away, so close its open incidents
     db.query(models.Incident).filter(
         models.Incident.rule_id == rule_id,
         models.Incident.status == "open",
@@ -80,21 +82,180 @@ def delete_rule(rule_id: int, db: Session = Depends(get_db), user=Depends(get_cu
     db.commit()
 
 
+# ---------------- incidents ----------------
+
+def _aware(dt):
+    """DB returns tz-aware values on Postgres; make naive ones UTC so maths never breaks."""
+    if dt is not None and dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt
+
+
+def _duration_seconds(inc) -> Optional[int]:
+    """Resolved incident -> resolved_at - started_at. Open incident -> time elapsed so far."""
+    started = _aware(inc.started_at)
+    if started is None:
+        return None
+    end = _aware(inc.resolved_at) or datetime.now(timezone.utc)
+    return max(0, int((end - started).total_seconds()))
+
+
+def _incident_out(inc, api_name, owner, notes_count, is_admin):
+    return {
+        "id": inc.id,
+        "api_id": inc.api_id,
+        "api_name": api_name,
+        "owner": owner,
+        "rule_id": inc.rule_id,
+        "status": inc.status,
+        "reason": inc.reason,
+        "started_at": inc.started_at,
+        "resolved_at": inc.resolved_at,
+        "acknowledged_at": inc.acknowledged_at,
+        "acknowledged_by": inc.acknowledged_by,
+        "duration_seconds": _duration_seconds(inc),
+        # notes are internal to admins, so normal users never see a count
+        "notes_count": notes_count if is_admin else None,
+    }
+
+
+def _scoped_incidents(db, user):
+    q = db.query(models.Incident)
+    if user.role != "admin":
+        q = q.filter(models.Incident.user_id == user.id)  # admin sees everything
+    return q
+
+
+def _get_incident(db, incident_id):
+    inc = db.get(models.Incident, incident_id)
+    if not inc:
+        raise HTTPException(404, "Incident not found")
+    return inc
+
+
 @router.get("/incidents")
 def list_incidents(
     api_id: Optional[int] = None,
-    status: Optional[str] = None,
+    status: Optional[Literal["open", "resolved"]] = None,
+    limit: int = Query(100, ge=1, le=500),
     db: Session = Depends(get_db),
     user=Depends(get_current_user),
 ):
-    q = db.query(models.Incident)
-    if user.role != "admin":
-        q = q.filter(models.Incident.user_id == user.id)  # admin = ellam paakalam
+    is_admin = user.role == "admin"
+    notes_sq = (
+        db.query(models.IncidentNote.incident_id.label("iid"),
+                 func.count(models.IncidentNote.id).label("n"))
+        .group_by(models.IncidentNote.incident_id)
+        .subquery()
+    )
+    q = (
+        db.query(models.Incident, models.MonitoredAPI.name, models.User.email,
+                 func.coalesce(notes_sq.c.n, 0))
+        .join(models.MonitoredAPI, models.MonitoredAPI.id == models.Incident.api_id)
+        .join(models.User, models.User.id == models.Incident.user_id)
+        .outerjoin(notes_sq, notes_sq.c.iid == models.Incident.id)
+    )
+    if not is_admin:
+        q = q.filter(models.Incident.user_id == user.id)
     if api_id:
         q = q.filter(models.Incident.api_id == api_id)
     if status:
         q = q.filter(models.Incident.status == status)
-    return q.order_by(models.Incident.started_at.desc()).limit(100).all()
+    rows = q.order_by(models.Incident.started_at.desc()).limit(limit).all()
+    return [_incident_out(i, name, owner, n, is_admin) for i, name, owner, n in rows]
+
+
+@router.get("/incidents/stats")
+def incident_stats(
+    hours: int = Query(168, ge=1, le=24 * 365),
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """MTTR / MTTA over incidents that STARTED inside the window.
+    MTTR = average (resolved_at - started_at) of resolved incidents.
+    MTTA = average (acknowledged_at - started_at) of acknowledged incidents."""
+    since = datetime.now(timezone.utc) - timedelta(hours=hours)
+    base = _scoped_incidents(db, user)
+
+    open_now = base.filter(models.Incident.status == "open").count()
+    unacked_open = base.filter(models.Incident.status == "open",
+                               models.Incident.acknowledged_at.is_(None)).count()
+
+    window = base.filter(models.Incident.started_at >= since).all()
+    ttr, tta = [], []
+    for i in window:
+        s = _aware(i.started_at)
+        if i.status == "resolved" and i.resolved_at is not None:
+            ttr.append(max(0, (_aware(i.resolved_at) - s).total_seconds()))
+        if i.acknowledged_at is not None:
+            tta.append(max(0, (_aware(i.acknowledged_at) - s).total_seconds()))
+
+    avg = lambda xs: round(sum(xs) / len(xs)) if xs else None
+    return {
+        "hours": hours,
+        "open_now": open_now,
+        "unacknowledged_open": unacked_open,
+        "total_in_window": len(window),
+        "resolved_in_window": len(ttr),
+        "mttr_seconds": avg(ttr),
+        "mtta_seconds": avg(tta),
+        "longest_seconds": round(max(ttr)) if ttr else None,
+    }
+
+
+class NoteIn(BaseModel):
+    body: str = Field(min_length=1, max_length=2000)
+
+
+def _note_out(n):
+    return {"id": n.id, "incident_id": n.incident_id, "author": n.author,
+            "body": n.body, "created_at": n.created_at}
+
+
+@router.post("/incidents/{incident_id}/ack")
+def acknowledge_incident(incident_id: int, db: Session = Depends(get_db),
+                         admin=Depends(require_admin)):
+    inc = _get_incident(db, incident_id)
+    if inc.status != "open":
+        raise HTTPException(409, "Incident is already resolved")
+    if inc.acknowledged_at is None:  # second click does nothing (no duplicate audit row)
+        inc.acknowledged_at = datetime.now(timezone.utc)
+        inc.acknowledged_by = admin.email
+        api = db.get(models.MonitoredAPI, inc.api_id)
+        log_action(db, admin.email, "INCIDENT_ACKNOWLEDGED",
+                   f"{api.name if api else 'API #' + str(inc.api_id)} (incident #{inc.id})")
+        db.commit()
+        db.refresh(inc)
+    return {"id": inc.id, "acknowledged_at": inc.acknowledged_at,
+            "acknowledged_by": inc.acknowledged_by}
+
+
+@router.get("/incidents/{incident_id}/notes")
+def list_notes(incident_id: int, db: Session = Depends(get_db),
+               admin=Depends(require_admin)):
+    _get_incident(db, incident_id)
+    rows = (db.query(models.IncidentNote)
+              .filter(models.IncidentNote.incident_id == incident_id)
+              .order_by(models.IncidentNote.created_at.asc(), models.IncidentNote.id.asc())
+              .all())
+    return [_note_out(n) for n in rows]
+
+
+@router.post("/incidents/{incident_id}/notes", status_code=201)
+def add_note(incident_id: int, data: NoteIn, db: Session = Depends(get_db),
+             admin=Depends(require_admin)):
+    inc = _get_incident(db, incident_id)
+    body = data.body.strip()
+    if not body:
+        raise HTTPException(422, "Note cannot be empty")
+    note = models.IncidentNote(incident_id=inc.id, author=admin.email, body=body)
+    db.add(note)
+    api = db.get(models.MonitoredAPI, inc.api_id)
+    log_action(db, admin.email, "INCIDENT_NOTE_ADDED",
+               f"{api.name if api else 'API #' + str(inc.api_id)} (incident #{inc.id})")
+    db.commit()
+    db.refresh(note)
+    return _note_out(note)
 
 
 @router.get("/admin/rules")
