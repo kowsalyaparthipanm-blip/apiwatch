@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import Modal from '../components/Modal'
-import { getAdminUsers, setUserQuota, setUserStatus, setUserRole, deleteUser } from '../lib/api'
+import BulkBar from '../components/BulkBar'
+import { getAdminUsers, setUserQuota, setUserStatus, setUserRole, deleteUser, bulkUsers } from '../lib/api'
 
 function StatusPill({ u }) {
   if (!u.is_active) return <span className="pill pill-paused">Suspended</span>
@@ -14,6 +15,8 @@ export default function AdminUsers() {
   const [error, setError] = useState(null)
   const [quotaFor, setQuotaFor] = useState(null)
   const [quotaVal, setQuotaVal] = useState('')
+  const [sel, setSel] = useState(new Set())
+  const [notice, setNotice] = useState(null)
 
   const load = () => getAdminUsers().then(setUsers).catch((e) => setError(e.message))
   useEffect(() => { load() }, [])
@@ -30,6 +33,29 @@ export default function AdminUsers() {
     run(() => deleteUser(u.id))
   }
 
+  // admins and yourself cannot be selected for bulk actions
+  const selectable = users.filter((u) => u.email !== me && u.role !== 'admin')
+  const allSelected = selectable.length > 0 && selectable.every((u) => sel.has(u.id))
+
+  function toggleOne(id) {
+    const next = new Set(sel)
+    next.has(id) ? next.delete(id) : next.add(id)
+    setSel(next)
+  }
+  const toggleAll = () => setSel(allSelected ? new Set() : new Set(selectable.map((u) => u.id)))
+
+  async function bulk(action) {
+    if (action === 'delete' && !window.confirm(`Delete ${sel.size} user(s), all their APIs and check data?`)) return
+    setError(null)
+    setNotice(null)
+    try {
+      const r = await bulkUsers([...sel], action)
+      setNotice(`${r.done} done${r.skipped.length ? `, ${r.skipped.length} skipped` : ''}.`)
+      setSel(new Set())
+      await load()
+    } catch (e) { setError(e.message) }
+  }
+
   async function saveQuota(e) {
     e.preventDefault()
     await run(() => setUserQuota(quotaFor.id, Number(quotaVal)))
@@ -43,18 +69,37 @@ export default function AdminUsers() {
         <p className="text-[13px] muted">Manage user roles, account status, and API endpoint quotas across the platform.</p>
       </div>
       {error && <p style={{ color: 'var(--err-fg)' }}>{error}</p>}
+      {notice && <p className="text-sm" style={{ color: 'var(--ok-fg)' }}>{notice}</p>}
+
+      <BulkBar
+        count={sel.size}
+        onClear={() => setSel(new Set())}
+        actions={[
+          { label: 'Suspend', tone: 'btn-sm-warn', onClick: () => bulk('suspend') },
+          { label: 'Reactivate', tone: 'btn-sm-primary', onClick: () => bulk('reactivate') },
+          { label: 'Delete', tone: 'btn-sm-danger', onClick: () => bulk('delete') },
+        ]}
+      />
 
       <article className="card card-indigo overflow-hidden" style={{ padding: 0 }}>
         <div className="overflow-x-auto">
           <table className="tbl">
             <thead>
-              <tr><th>User</th><th>Role</th><th>Status</th><th>APIs / quota</th><th>Joined</th><th>Actions</th></tr>
+              <tr>
+                <th style={{ width: 36 }}>
+                  <input type="checkbox" checked={allSelected} onChange={toggleAll} aria-label="Select all users" />
+                </th>
+                <th>User</th><th>Role</th><th>Status</th><th>APIs / quota</th><th>Joined</th><th>Actions</th></tr>
             </thead>
             <tbody>
               {users.map((u) => {
                 const isMe = u.email === me
                 return (
                   <tr key={u.id}>
+                    <td>
+                      <input type="checkbox" checked={sel.has(u.id)} onChange={() => toggleOne(u.id)}
+                        disabled={isMe || u.role === 'admin'} aria-label={`Select ${u.email}`} />
+                    </td>
                     <td className="font-medium">{u.email}{isMe && <span className="muted"> (you)</span>}</td>
                     <td>
                       <span className={`pill ${u.role === 'admin' ? 'pill-info' : 'pill-paused'} capitalize`}>{u.role}</span>

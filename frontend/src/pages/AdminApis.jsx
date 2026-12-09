@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import Modal from '../components/Modal'
-import { getAdminApis, getAdminReport, getAdminRisk, updateApi, deleteApi } from '../lib/api'
+import BulkBar from '../components/BulkBar'
+import { getAdminApis, getAdminReport, getAdminRisk, updateApi, deleteApi, bulkApis } from '../lib/api'
 
 const METHODS = ['GET', 'POST', 'HEAD', 'PUT', 'DELETE']
 const RISK_PILL = { low: 'pill-ok', medium: 'pill-warn', high: 'pill-err' }
@@ -23,6 +24,8 @@ export default function AdminApis() {
   const [edit, setEdit] = useState(null)
   const [form, setForm] = useState({})
   const [formErr, setFormErr] = useState(null)
+  const [sel, setSel] = useState(new Set())
+  const [notice, setNotice] = useState(null)
 
   async function load() {
     try {
@@ -53,6 +56,18 @@ export default function AdminApis() {
     setFormErr(null)
   }
 
+  async function bulk(action) {
+    if (action === 'delete' && !window.confirm(`Delete ${sel.size} API(s) and all their data?`)) return
+    setError(null)
+    setNotice(null)
+    try {
+      const r = await bulkApis([...sel], action)
+      setNotice(`${r.done} done${r.skipped.length ? `, ${r.skipped.length} skipped` : ''}.`)
+      setSel(new Set())
+      await load()
+    } catch (e) { setError(e.message) }
+  }
+
   async function save(e) {
     e.preventDefault()
     setFormErr(null)
@@ -66,6 +81,14 @@ export default function AdminApis() {
   const rows = apis.filter((a) =>
     `${a.name} ${a.url} ${a.owner || ''}`.toLowerCase().includes(q.toLowerCase()))
 
+  const allSelected = rows.length > 0 && rows.every((a) => sel.has(a.id))
+  function toggleOne(id) {
+    const next = new Set(sel)
+    next.has(id) ? next.delete(id) : next.add(id)
+    setSel(next)
+  }
+  const toggleAll = () => setSel(allSelected ? new Set() : new Set(rows.map((a) => a.id)))
+
   return (
     <>
       <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
@@ -76,12 +99,27 @@ export default function AdminApis() {
         <input value={q} onChange={(e) => setQ(e.target.value)} className="field sm:w-64" placeholder="Search name, URL or owner" />
       </div>
       {error && <p style={{ color: 'var(--err-fg)' }}>{error}</p>}
+      {notice && <p className="text-sm" style={{ color: 'var(--ok-fg)' }}>{notice}</p>}
+
+      <BulkBar
+        count={sel.size}
+        onClear={() => setSel(new Set())}
+        actions={[
+          { label: 'Pause', tone: 'btn-sm-warn', onClick: () => bulk('pause') },
+          { label: 'Resume', tone: 'btn-sm-primary', onClick: () => bulk('resume') },
+          { label: 'Delete', tone: 'btn-sm-danger', onClick: () => bulk('delete') },
+        ]}
+      />
 
       <article className="card card-pink overflow-hidden" style={{ padding: 0 }}>
         <div className="overflow-x-auto">
           <table className="tbl">
             <thead>
-              <tr><th>API endpoint</th><th>Owner</th><th>Status</th><th>Risk</th><th>Interval</th><th>Actions</th></tr>
+              <tr>
+                <th style={{ width: 36 }}>
+                  <input type="checkbox" checked={allSelected} onChange={toggleAll} aria-label="Select all APIs" />
+                </th>
+                <th>API endpoint</th><th>Owner</th><th>Status</th><th>Risk</th><th>Interval</th><th>Actions</th></tr>
             </thead>
             <tbody>
               {rows.map((a) => {
@@ -89,6 +127,10 @@ export default function AdminApis() {
                 const r = risks[a.id]
                 return (
                   <tr key={a.id}>
+                    <td>
+                      <input type="checkbox" checked={sel.has(a.id)} onChange={() => toggleOne(a.id)}
+                        aria-label={`Select ${a.name}`} />
+                    </td>
                     <td>
                       <Link to={`/apis/${a.id}`} className="font-medium text-brand-indigo hover:underline">{a.name}</Link>
                       <p className="mono text-xs muted break-all">{a.method} {a.url}</p>
@@ -114,7 +156,7 @@ export default function AdminApis() {
                 )
               })}
               {rows.length === 0 && (
-                <tr><td colSpan={6} className="text-sm muted">No APIs match.</td></tr>
+                <tr><td colSpan={7} className="text-sm muted">No APIs match.</td></tr>
               )}
             </tbody>
           </table>

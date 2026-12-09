@@ -15,6 +15,15 @@ scheduler = BackgroundScheduler()
 # api_id -> last check time (monotonic seconds)
 _last_run = {}
 
+# read by the admin System health page
+state = {
+    "started_at": datetime.now(timezone.utc),
+    "last_loop": None,    # last time the scheduler loop ran
+    "last_check": None,   # last time an API was actually checked
+    "last_error": None,
+    "checks_since_start": 0,
+}
+
 
 def check_one(api: MonitoredAPI) -> CheckResult:
     start = time.perf_counter()
@@ -47,6 +56,7 @@ def check_one(api: MonitoredAPI) -> CheckResult:
 def run_due_checks():
     """Runs every 5 seconds; checks only APIs whose interval has elapsed."""
     db = SessionLocal()
+    state["last_loop"] = datetime.now(timezone.utc)
     try:
         # skip paused APIs and APIs owned by suspended users
         apis = (db.query(MonitoredAPI)
@@ -64,6 +74,8 @@ def run_due_checks():
                 result = check_one(api)
                 db.add(result)
                 db.commit()
+                state["last_check"] = datetime.now(timezone.utc)
+                state["checks_since_start"] += 1
                 logger.warning(
                     "Checked %s -> %s, %sms, success=%s",
                     api.name, result.status_code, result.response_time_ms, result.success,
@@ -78,8 +90,9 @@ def run_due_checks():
             except Exception:
                 db.rollback()
                 logger.exception("Alert evaluation failed for api %s", api.id)
-    except Exception:
+    except Exception as e:
         db.rollback()
+        state["last_error"] = str(e)[:200]
         logger.exception("Checker loop failed")
     finally:
         db.close()

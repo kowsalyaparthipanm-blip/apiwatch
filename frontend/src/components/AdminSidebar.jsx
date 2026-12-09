@@ -6,6 +6,7 @@ const ITEMS = [
   { to: '/admin/apis', label: 'All APIs', icon: 'dns' },
   { to: '/admin/incidents', label: 'Incidents & Alerts', icon: 'report' },
   { to: '/admin/audit', label: 'Audit log', icon: 'history' },
+  { to: '/admin/system', label: 'System health', icon: 'monitor_heart' },
   { to: '/admin/ml', label: 'ML health', icon: 'psychology' },
 ]
 

@@ -9,6 +9,7 @@ from ..auth import (
     hash_password, verify_password, create_token, get_current_user,
     create_reset_token, verify_reset_token,
 )
+from ..audit import log_action
 from ..database import get_db
 from ..emailer import send_email
 from ..models import User, MonitoredAPI
@@ -70,6 +71,7 @@ def signup(payload: SignupIn, db: Session = Depends(get_db)):
 
     user = User(email=email, password_hash=hash_password(payload.password), role=role)
     db.add(user)
+    log_action(db, email, "USER_SIGNUP", role)
     db.commit()
     db.refresh(user)
 
@@ -85,11 +87,18 @@ def signup(payload: SignupIn, db: Session = Depends(get_db)):
 
 @router.post("/login")
 def login(payload: LoginIn, db: Session = Depends(get_db)):
-    user = db.query(User).filter(User.email == payload.email.lower()).first()
+    email = payload.email.lower()
+    user = db.query(User).filter(User.email == email).first()
     if not user or not verify_password(payload.password, user.password_hash):
+        log_action(db, email, "LOGIN_FAILED", None, "Failed")
+        db.commit()
         raise HTTPException(401, "Wrong email or password")
     if not user.is_active:
+        log_action(db, user.email, "LOGIN_BLOCKED", "Account suspended", "Failed")
+        db.commit()
         raise HTTPException(403, "Account suspended. Contact the admin.")
+    log_action(db, user.email, "LOGIN_SUCCESS", user.role)
+    db.commit()
     return session_payload(user)
 
 

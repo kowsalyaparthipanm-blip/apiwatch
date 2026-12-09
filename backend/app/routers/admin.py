@@ -1,6 +1,8 @@
 from datetime import datetime, timedelta, timezone
 from typing import Literal
 
+from typing import Optional
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import func, text
@@ -9,7 +11,9 @@ from sqlalchemy.orm import Session
 from ..anomaly import analyze
 from ..audit import log_action
 from ..auth import require_admin
+from ..checker import state as checker_state
 from ..database import get_db
+from ..emailer import stats as email_stats, configured as smtp_configured
 from ..models import User, MonitoredAPI, CheckResult, Incident, AlertRule, AuditLog
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -283,9 +287,28 @@ def global_risk(db: Session = Depends(get_db), admin: User = Depends(require_adm
 # ---------------- audit log ----------------
 
 @router.get("/audit")
-def audit_log(limit: int = Query(200, ge=1, le=500),
-              db: Session = Depends(get_db), admin: User = Depends(require_admin)):
-    rows = db.query(AuditLog).order_by(AuditLog.id.desc()).limit(limit).all()
+def audit_log(
+    limit: int = Query(300, ge=1, le=1000),
+    action: Optional[str] = None,
+    result: Optional[str] = None,
+    hours: Optional[int] = Query(None, ge=1, le=24 * 365),
+    q: Optional[str] = None,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    query = db.query(AuditLog)
+    if action:
+        query = query.filter(AuditLog.action == action)
+    if result:
+        query = query.filter(AuditLog.result == result)
+    if hours:
+        query = query.filter(AuditLog.created_at > datetime.now(timezone.utc) - timedelta(hours=hours))
+    if q:
+        like = f"%{q.lower()}%"
+        query = query.filter(
+            func.lower(AuditLog.actor).like(like) | func.lower(func.coalesce(AuditLog.target, "")).like(like)
+        )
+    rows = query.order_by(AuditLog.id.desc()).limit(limit).all()
     return [
         {
             "id": r.id,
@@ -297,3 +320,138 @@ def audit_log(limit: int = Query(200, ge=1, le=500),
         }
         for r in rows
     ]
+
+
+# ---------------- bulk actions ----------------
+
+class BulkUsers(BaseModel):
+    ids: list[int] = Field(min_length=1, max_length=200)
+    action: Literal["suspend", "reactivate", "delete"]
+
+
+class BulkApis(BaseModel):
+    ids: list[int] = Field(min_length=1, max_length=200)
+    action: Literal["pause", "resume", "delete"]
+
+
+def _purge_apis(db: Session, api_ids: list[int]):
+    if not api_ids:
+        return
+    db.query(CheckResult).filter(CheckResult.api_id.in_(api_ids)).delete(synchronize_session=False)
+    db.query(Incident).filter(Incident.api_id.in_(api_ids)).delete(synchronize_session=False)
+    db.query(AlertRule).filter(AlertRule.api_id.in_(api_ids)).delete(synchronize_session=False)
+    db.query(MonitoredAPI).filter(MonitoredAPI.id.in_(api_ids)).delete(synchronize_session=False)
+
+
+@router.post("/users/bulk")
+def bulk_users(payload: BulkUsers, db: Session = Depends(get_db),
+               admin: User = Depends(require_admin)):
+    done, skipped = 0, []
+    for uid in dict.fromkeys(payload.ids):
+        u = db.get(User, uid)
+        if not u:
+            skipped.append({"id": uid, "reason": "Not found"})
+            continue
+        if u.id == admin.id or u.role == "admin":
+            skipped.append({"id": uid, "reason": "Admin accounts are protected"})
+            continue
+        if payload.action == "suspend":
+            u.is_active = False
+            log_action(db, admin.email, "USER_SUSPENDED", u.email)
+        elif payload.action == "reactivate":
+            u.is_active = True
+            log_action(db, admin.email, "USER_REACTIVATED", u.email)
+        else:
+            api_ids = [r[0] for r in db.query(MonitoredAPI.id).filter(MonitoredAPI.user_id == u.id).all()]
+            _purge_apis(db, api_ids)
+            log_action(db, admin.email, "USER_DELETED", u.email)
+            db.delete(u)
+        done += 1
+    db.commit()
+    return {"done": done, "skipped": skipped}
+
+
+@router.post("/apis/bulk")
+def bulk_apis(payload: BulkApis, db: Session = Depends(get_db),
+              admin: User = Depends(require_admin)):
+    done, skipped = 0, []
+    for aid in dict.fromkeys(payload.ids):
+        a = db.get(MonitoredAPI, aid)
+        if not a:
+            skipped.append({"id": aid, "reason": "Not found"})
+            continue
+        if payload.action == "pause":
+            a.is_active = False
+            log_action(db, admin.email, "API_MONITOR_PAUSED", a.name)
+        elif payload.action == "resume":
+            a.is_active = True
+            log_action(db, admin.email, "API_MONITOR_RESUMED", a.name)
+        else:
+            name = a.name
+            _purge_apis(db, [a.id])
+            log_action(db, admin.email, "API_DELETED", name)
+        done += 1
+    db.commit()
+    return {"done": done, "skipped": skipped}
+
+
+# ---------------- system health ----------------
+
+PER_DAY_SQL = text("""
+    SELECT date_trunc('day', time) AS day, COUNT(*) AS checks,
+           COUNT(*) FILTER (WHERE NOT success) AS failures
+    FROM check_results
+    WHERE time > now() - interval '7 days'
+    GROUP BY day ORDER BY day
+""")
+
+
+def _iso(d):
+    return d.isoformat() if d else None
+
+
+@router.get("/system")
+def system_health(db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    now = datetime.now(timezone.utc)
+    last_loop = checker_state["last_loop"]
+    running = bool(last_loop and (now - last_loop).total_seconds() < 30)
+
+    checks_last_hour = (db.query(func.count(CheckResult.api_id))
+                        .filter(CheckResult.time > now - timedelta(hours=1)).scalar() or 0)
+    total_rows = db.query(func.count(CheckResult.api_id)).scalar() or 0
+    oldest = db.query(func.min(CheckResult.time)).scalar()
+    db_size = db.execute(text("SELECT pg_database_size(current_database())")).scalar()
+    per_day = [
+        {"day": _iso(r.day), "checks": r.checks, "failures": r.failures}
+        for r in db.execute(PER_DAY_SQL).all()
+    ]
+
+    return {
+        "checker": {
+            "running": running,
+            "last_loop": _iso(last_loop),
+            "last_check": _iso(checker_state["last_check"]),
+            "last_error": checker_state["last_error"],
+            "checks_since_start": checker_state["checks_since_start"],
+            "started_at": _iso(checker_state["started_at"]),
+            "uptime_seconds": int((now - checker_state["started_at"]).total_seconds()),
+        },
+        "database": {
+            "size_bytes": db_size,
+            "total_checks": total_rows,
+            "checks_last_hour": checks_last_hour,
+            "oldest_check": _iso(oldest),
+            "per_day": per_day,
+        },
+        "apis": {
+            "total": db.query(func.count(MonitoredAPI.id)).scalar() or 0,
+            "active": db.query(func.count(MonitoredAPI.id)).filter(MonitoredAPI.is_active.is_(True)).scalar() or 0,
+        },
+        "email": {
+            "configured": smtp_configured(),
+            "sent": email_stats["sent"],
+            "failed": email_stats["failed"],
+            "last_error": email_stats["last_error"],
+            "last_sent_at": email_stats["last_sent_at"],
+        },
+    }

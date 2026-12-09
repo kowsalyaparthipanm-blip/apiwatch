@@ -133,7 +133,15 @@ export const getAdminReport = (hours) =>
 export const getAdminRisk = () => apiFetch('/admin/risk').then(parse)
 export const getAdminUsers = () => apiFetch('/admin/users').then(parse)
 export const getAdminApis = () => apiFetch('/admin/apis').then(parse)
-export const getAudit = () => apiFetch('/admin/audit').then(parse)
+export const getSystemHealth = () => apiFetch('/admin/system').then(parse)
+
+// params: { action, result, hours, q, limit }; empty values are skipped
+export const getAudit = (params = {}) => {
+  const qs = new URLSearchParams(
+    Object.entries(params).filter(([, v]) => v !== '' && v != null)
+  ).toString()
+  return apiFetch(`/admin/audit${qs ? `?${qs}` : ''}`).then(parse)
+}
 
 export const getAllIncidents = () => apiFetch('/alerts/incidents').then(parse)
 export const getAllRules = () => apiFetch('/alerts/admin/rules').then(parse)
@@ -149,3 +157,10 @@ export const setUserRole = (id, role) =>
 
 export const deleteUser = (id) =>
   apiFetch(`/admin/users/${id}`, { method: 'DELETE' }).then(parse)
+
+// bulk actions: action = suspend | reactivate | delete (users), pause | resume | delete (apis)
+export const bulkUsers = (ids, action) =>
+  apiFetch('/admin/users/bulk', jsonOpts('POST', { ids, action })).then(parse)
+
+export const bulkApis = (ids, action) =>
+  apiFetch('/admin/apis/bulk', jsonOpts('POST', { ids, action })).then(parse)
