@@ -134,6 +134,10 @@ export const getAdminRisk = () => apiFetch('/admin/risk').then(parse)
 export const getAdminUsers = () => apiFetch('/admin/users').then(parse)
 export const getAdminApis = () => apiFetch('/admin/apis').then(parse)
 export const getAdminForecast = () => apiFetch('/admin/forecast').then(parse)
+export const getAdminAnalytics = (hours) =>
+  apiFetch(`/admin/analytics?hours=${hours}`).then(parse)
+export const getAdminUserDetail = (id) =>
+  apiFetch(`/admin/users/${id}/detail`).then(parse)
 export const getSystemHealth = () => apiFetch('/admin/system').then(parse)
 
 // params: { action, result, hours, q, limit }; empty values are skipped

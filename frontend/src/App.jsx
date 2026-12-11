@@ -13,6 +13,8 @@ import AdminAudit from './pages/AdminAudit'
 import AdminMl from './pages/AdminMl'
 import AdminSystem from './pages/AdminSystem'
 import AdminForecast from './pages/AdminForecast'
+import AdminReports from './pages/AdminReports'
+import AdminUserDetail from './pages/AdminUserDetail'
 import Layout from './components/Layout'
 import AdminShell from './components/AdminShell'
 import { getToken, getRole } from './lib/api'
@@ -45,9 +47,11 @@ export default function App() {
       <Route path="/profile" element={<Protected><Profile /></Protected>} />
 
       <Route path="/admin" element={<AdminOnly><AdminOverview /></AdminOnly>} />
+      <Route path="/admin/users/:id" element={<AdminOnly><AdminUserDetail /></AdminOnly>} />
       <Route path="/admin/users" element={<AdminOnly><AdminUsers /></AdminOnly>} />
       <Route path="/admin/apis" element={<AdminOnly><AdminApis /></AdminOnly>} />
       <Route path="/admin/incidents" element={<AdminOnly><AdminIncidents /></AdminOnly>} />
+      <Route path="/admin/reports" element={<AdminOnly><AdminReports /></AdminOnly>} />
       <Route path="/admin/forecast" element={<AdminOnly><AdminForecast /></AdminOnly>} />
       <Route path="/admin/audit" element={<AdminOnly><AdminAudit /></AdminOnly>} />
       <Route path="/admin/system" element={<AdminOnly><AdminSystem /></AdminOnly>} />

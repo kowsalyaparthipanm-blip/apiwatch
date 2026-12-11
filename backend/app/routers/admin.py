@@ -1,3 +1,4 @@
+from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from typing import Literal
 
@@ -516,4 +517,163 @@ def fleet_forecast(db: Session = Depends(get_db), admin: User = Depends(require_
             "projected_rows_30d": projected_rows,
             "projected_size_30d_bytes": int(bytes_per_row * projected_rows) if bytes_per_row else None,
         },
+    }
+
+
+# ---------------- analytics (Reports page) ----------------
+
+@router.get("/analytics")
+def analytics(hours: int = Query(24, ge=1, le=720),
+              db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    since = datetime.now(timezone.utc) - timedelta(hours=hours)
+    stats = {r.api_id: r for r in db.execute(REPORT_SQL, {"win": f"{hours} hours"}).all()}
+
+    inc_rows = (
+        db.query(Incident.api_id, Incident.status, Incident.started_at, Incident.resolved_at)
+        .filter(Incident.started_at > since).all()
+    )
+    inc_count = defaultdict(int)
+    day_map = defaultdict(lambda: {"opened": 0, "resolved": 0, "secs": []})
+    all_secs = []
+    for r in inc_rows:
+        inc_count[r.api_id] += 1
+        day = r.started_at.date().isoformat()
+        day_map[day]["opened"] += 1
+        if r.status == "resolved" and r.resolved_at and r.started_at:
+            secs = (r.resolved_at - r.started_at).total_seconds()
+            day_map[day]["resolved"] += 1
+            day_map[day]["secs"].append(secs)
+            all_secs.append(secs)
+
+    rows = (
+        db.query(MonitoredAPI, User.email)
+        .outerjoin(User, User.id == MonitoredAPI.user_id)
+        .order_by(MonitoredAPI.id).all()
+    )
+    per_api, by_user = [], defaultdict(lambda: {"apis": 0, "checks": 0, "ok": 0, "incidents": 0})
+    for a, owner in rows:
+        s_ = stats.get(a.id)
+        total = s_.total_checks if s_ else 0
+        ok = s_.ok if s_ else 0
+        per_api.append({
+            "api_id": a.id, "name": a.name, "owner": owner, "is_active": a.is_active,
+            "checks": total, "failures": total - ok,
+            "uptime_percent": round(ok / total * 100, 2) if total else None,
+            "avg_ms": round(float(s_.avg_ms), 2) if s_ and s_.avg_ms is not None else None,
+            "p95_ms": round(float(s_.p95_ms), 2) if s_ and s_.p95_ms is not None else None,
+            "incidents": inc_count.get(a.id, 0),
+        })
+        u = by_user[a.user_id]
+        u["apis"] += 1
+        u["checks"] += total
+        u["ok"] += ok
+        u["incidents"] += inc_count.get(a.id, 0)
+
+    per_user = []
+    for u in db.query(User).order_by(User.id).all():
+        d = by_user.get(u.id, {"apis": 0, "checks": 0, "ok": 0, "incidents": 0})
+        per_user.append({
+            "user_id": u.id, "email": u.email, "role": u.role, "is_active": u.is_active,
+            "apis": d["apis"], "quota": u.api_quota, "checks": d["checks"],
+            "uptime_percent": round(d["ok"] / d["checks"] * 100, 2) if d["checks"] else None,
+            "incidents": d["incidents"],
+        })
+
+    total_checks = sum(a["checks"] for a in per_api)
+    total_ok = sum(a["checks"] - a["failures"] for a in per_api)
+    weighted = sum((a["avg_ms"] or 0) * a["checks"] for a in per_api)
+    incidents_per_day = [
+        {
+            "day": day,
+            "opened": v["opened"],
+            "resolved": v["resolved"],
+            "mttr_seconds": round(sum(v["secs"]) / len(v["secs"])) if v["secs"] else None,
+        }
+        for day, v in sorted(day_map.items())
+    ]
+    return {
+        "hours": hours,
+        "totals": {
+            "checks": total_checks,
+            "uptime_percent": round(total_ok / total_checks * 100, 2) if total_checks else None,
+            "avg_ms": round(weighted / total_checks, 1) if total_checks else None,
+            "incidents": len(inc_rows),
+            "open_incidents": sum(1 for r in inc_rows if r.status == "open"),
+            "mttr_seconds": round(sum(all_secs) / len(all_secs)) if all_secs else None,
+        },
+        "per_api": per_api,
+        "per_user": per_user,
+        "incidents_per_day": incidents_per_day,
+    }
+
+
+# ---------------- user detail page ----------------
+
+@router.get("/users/{user_id}/detail")
+def user_detail(user_id: int, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    u = db.get(User, user_id)
+    if not u:
+        raise HTTPException(404, "User not found")
+
+    apis = db.query(MonitoredAPI).filter(MonitoredAPI.user_id == u.id).order_by(MonitoredAPI.id).all()
+    api_ids = [a.id for a in apis]
+    names = {a.id: a.name for a in apis}
+    stats = {r.api_id: r for r in db.execute(REPORT_SQL, {"win": "24 hours"}).all()}
+
+    incidents = []
+    if api_ids:
+        incidents = (db.query(Incident).filter(Incident.api_id.in_(api_ids))
+                     .order_by(Incident.started_at.desc()).limit(50).all())
+    open_by_api = defaultdict(int)
+    for i in incidents:
+        if i.status == "open":
+            open_by_api[i.api_id] += 1
+
+    api_items, checks, ok = [], 0, 0
+    for a in apis:
+        s_ = stats.get(a.id)
+        total = s_.total_checks if s_ else 0
+        good = s_.ok if s_ else 0
+        checks += total
+        ok += good
+        api_items.append({
+            "id": a.id, "name": a.name, "url": a.url, "method": a.method,
+            "interval_seconds": a.interval_seconds, "is_active": a.is_active,
+            "checks_24h": total,
+            "uptime_24h": round(good / total * 100, 2) if total else None,
+            "avg_ms_24h": round(float(s_.avg_ms), 2) if s_ and s_.avg_ms is not None else None,
+            "open_incidents": open_by_api.get(a.id, 0),
+        })
+
+    last_login = (db.query(func.max(AuditLog.created_at))
+                  .filter(AuditLog.actor == u.email, AuditLog.action == "LOGIN_SUCCESS").scalar())
+    like = f"%{u.email.lower()}%"
+    activity = (
+        db.query(AuditLog)
+        .filter((func.lower(AuditLog.actor) == u.email.lower()) | func.lower(func.coalesce(AuditLog.target, "")).like(like))
+        .order_by(AuditLog.id.desc()).limit(15).all()
+    )
+
+    return {
+        "user": {
+            "id": u.id, "email": u.email, "role": u.role, "is_active": u.is_active,
+            "created_at": _iso(u.created_at), "api_quota": u.api_quota,
+            "api_count": len(apis), "last_login": _iso(last_login),
+        },
+        "summary": {
+            "checks_24h": checks,
+            "uptime_24h": round(ok / checks * 100, 2) if checks else None,
+            "open_incidents": sum(open_by_api.values()),
+        },
+        "apis": api_items,
+        "incidents": [
+            {"id": i.id, "api_id": i.api_id, "api_name": names.get(i.api_id), "status": i.status,
+             "reason": i.reason, "started_at": _iso(i.started_at), "resolved_at": _iso(i.resolved_at)}
+            for i in incidents
+        ],
+        "activity": [
+            {"id": r.id, "time": _iso(r.created_at), "actor": r.actor, "action": r.action,
+             "target": r.target, "result": r.result}
+            for r in activity
+        ],
     }

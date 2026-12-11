@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import Modal from '../components/Modal'
 import BulkBar from '../components/BulkBar'
 import { getAdminUsers, setUserQuota, setUserStatus, setUserRole, deleteUser, bulkUsers } from '../lib/api'
@@ -100,7 +101,10 @@ export default function AdminUsers() {
                       <input type="checkbox" checked={sel.has(u.id)} onChange={() => toggleOne(u.id)}
                         disabled={isMe || u.role === 'admin'} aria-label={`Select ${u.email}`} />
                     </td>
-                    <td className="font-medium">{u.email}{isMe && <span className="muted"> (you)</span>}</td>
+                    <td className="font-medium">
+                      <Link to={`/admin/users/${u.id}`} className="text-brand-indigo hover:underline">{u.email}</Link>
+                      {isMe && <span className="muted"> (you)</span>}
+                    </td>
                     <td>
                       <span className={`pill ${u.role === 'admin' ? 'pill-info' : 'pill-paused'} capitalize`}>{u.role}</span>
                     </td>
