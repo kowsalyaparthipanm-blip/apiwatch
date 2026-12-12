@@ -6,7 +6,10 @@ from sqlalchemy import text
 
 from .database import engine, Base
 from . import models
-from .routers import apis, metrics, auth, admin, admin_settings, alerts
+from .routers import (
+    apis, metrics, auth, admin, admin_settings, alerts,
+    quota_requests, announcements, notifications,
+)
 from .checker import start_scheduler, stop_scheduler, scheduler
 from .platform_alert import run_platform_check
 
@@ -28,6 +31,11 @@ app.include_router(metrics.summary_router)
 app.include_router(admin.router)
 app.include_router(admin_settings.router)
 app.include_router(alerts.router)
+app.include_router(quota_requests.router)
+app.include_router(quota_requests.admin_router)
+app.include_router(announcements.router)
+app.include_router(announcements.admin_router)
+app.include_router(notifications.router)
 
 
 @app.on_event("startup")
@@ -75,6 +83,10 @@ def startup():
         ))
         conn.execute(text(
             "ALTER TABLE users ADD COLUMN IF NOT EXISTS locked_until TIMESTAMPTZ;"
+        ))
+        # migration: admin notification bell (last time the admin opened it)
+        conn.execute(text(
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS notifications_seen_at TIMESTAMPTZ;"
         ))
     start_scheduler()
     # "N APIs down at once" check, every 30 seconds

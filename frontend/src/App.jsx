@@ -20,6 +20,9 @@ import AdminSettings from './pages/AdminSettings'
 import Layout from './components/Layout'
 import AdminShell from './components/AdminShell'
 import { getToken, getRole } from './lib/api'
+import AdminQuotaRequests from './pages/AdminQuotaRequests'
+import AdminAnnouncements from './pages/AdminAnnouncements'
+import QuotaRequests from './pages/QuotaRequests'
 
 function Protected({ children }) {
   return getToken() ? <Layout>{children}</Layout> : <Navigate to="/login" replace />
@@ -65,6 +68,10 @@ export default function App() {
       <Route path="/admin/system" element={<AdminOnly><AdminSystem /></AdminOnly>} />
       <Route path="/admin/settings" element={<AdminOnly><AdminSettings /></AdminOnly>} />
       <Route path="/admin/ml" element={<AdminOnly><AdminMl /></AdminOnly>} />
+      <Route path="/quota" element={<Protected><QuotaRequests /></Protected>} />
+<Route path="/admin/quota-requests" element={<AdminOnly><AdminQuotaRequests /></AdminOnly>} />
+<Route path="/admin/announcements" element={<AdminOnly><AdminAnnouncements /></AdminOnly>} />
+<Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   )
 }

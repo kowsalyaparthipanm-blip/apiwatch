@@ -26,6 +26,8 @@ class User(Base):
     failed_login_count = Column(Integer, nullable=False, default=0, server_default="0")
     failed_login_since = Column(DateTime(timezone=True), nullable=True)   # start of the counting window
     locked_until = Column(DateTime(timezone=True), nullable=True)         # login blocked until this time
+    # admin notification bell: everything newer than this counts as unread
+    notifications_seen_at = Column(DateTime(timezone=True), nullable=True)
 
 
 class AppSetting(Base):
@@ -107,3 +109,30 @@ class AuditLog(Base):
     target = Column(String, nullable=True)                 # e.g. user email / API name
     result = Column(String, nullable=False, default="Success")
     created_at = Column(DateTime(timezone=True), server_default=func.now(), index=True)
+
+
+class QuotaRequest(Base):
+    """A user asking the admin for a higher API limit."""
+    __tablename__ = "quota_requests"
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    extra_apis = Column(Integer, nullable=False)                  # how many MORE APIs they want
+    reason = Column(Text, nullable=True)
+    status = Column(String(20), nullable=False, default="pending", index=True)  # pending | approved | rejected
+    admin_note = Column(Text, nullable=True)
+    granted_quota = Column(Integer, nullable=True)                # the user's new limit after approval
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), index=True)
+    resolved_at = Column(DateTime(timezone=True), nullable=True)
+    resolved_by = Column(String, nullable=True)                   # admin email
+
+
+class Announcement(Base):
+    """Admin message shown to every signed-in user as a banner."""
+    __tablename__ = "announcements"
+    id = Column(Integer, primary_key=True, index=True)
+    message = Column(Text, nullable=False)
+    level = Column(String(10), nullable=False, default="info")    # info | warning | critical
+    is_active = Column(Boolean, nullable=False, default=True)
+    created_by = Column(String, nullable=False)                   # admin email
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    expires_at = Column(DateTime(timezone=True), nullable=True)   # None = until the admin removes it

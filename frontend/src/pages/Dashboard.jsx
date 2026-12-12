@@ -193,6 +193,11 @@ export default function Dashboard() {
         {quota && quota.quota != null && (
           <span className="pill pill-plain text-sm" style={{ padding: '6px 14px' }}>
             APIs used: <b className="mono">{quota.used} / {quota.quota}</b>
+            {quota.used >= quota.quota && (
+              <Link to="/quota" className="underline font-semibold" style={{ color: 'var(--info-fg)' }}>
+                Request more
+              </Link>
+            )}
           </span>
         )}
       </section>

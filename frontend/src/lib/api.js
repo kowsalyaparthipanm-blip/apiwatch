@@ -185,3 +185,35 @@ export const bulkUsers = (ids, action) =>
 
 export const bulkApis = (ids, action) =>
   apiFetch('/admin/apis/bulk', jsonOpts('POST', { ids, action })).then(parse)
+
+// ---------- Notifications bell (admin) ----------
+
+export const getNotifications = () => apiFetch('/admin/notifications').then(parse)
+export const markNotificationsRead = () =>
+  apiFetch('/admin/notifications/read', { method: 'POST' }).then(parse)
+
+// ---------- Quota requests ----------
+
+// user side
+export const createQuotaRequest = (extra_apis, reason) =>
+  apiFetch('/quota-requests', jsonOpts('POST', { extra_apis, reason })).then(parse)
+export const getMyQuotaRequests = () => apiFetch('/quota-requests/mine').then(parse)
+
+// admin side: status = pending | approved | rejected | all
+export const getQuotaRequests = (status = 'all') =>
+  apiFetch(`/admin/quota-requests?status=${status}`).then(parse)
+export const approveQuotaRequest = (id, note, extra_apis) =>
+  apiFetch(`/admin/quota-requests/${id}/approve`, jsonOpts('POST', { note, extra_apis })).then(parse)
+export const rejectQuotaRequest = (id, note) =>
+  apiFetch(`/admin/quota-requests/${id}/reject`, jsonOpts('POST', { note })).then(parse)
+
+// ---------- Announcements ----------
+
+export const getActiveAnnouncements = () => apiFetch('/announcements/active').then(parse)
+export const getAnnouncements = () => apiFetch('/admin/announcements').then(parse)
+export const createAnnouncement = (data) =>
+  apiFetch('/admin/announcements', jsonOpts('POST', data)).then(parse)
+export const setAnnouncementActive = (id, is_active) =>
+  apiFetch(`/admin/announcements/${id}`, jsonOpts('PATCH', { is_active })).then(parse)
+export const deleteAnnouncement = (id) =>
+  apiFetch(`/admin/announcements/${id}`, { method: 'DELETE' }).then(parse)

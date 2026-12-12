@@ -5,6 +5,8 @@ const ITEMS = [
   { to: '/admin/users', label: 'Users', icon: 'group' },
   { to: '/admin/apis', label: 'All APIs', icon: 'dns' },
   { to: '/admin/incidents', label: 'Incidents & Alerts', icon: 'report' },
+  { to: '/admin/quota-requests', label: 'Quota requests', icon: 'upgrade' },
+  { to: '/admin/announcements', label: 'Announcements', icon: 'campaign' },
   { to: '/admin/reports', label: 'Reports', icon: 'analytics' },
   { to: '/admin/forecast', label: 'Forecast', icon: 'trending_up' },
   { to: '/admin/audit', label: 'Audit log', icon: 'history' },
@@ -15,7 +17,7 @@ const ITEMS = [
 
 const cls = ({ isActive }) => `side-link ${isActive ? 'active' : ''}`
 
-export default function AdminSidebar({ openIncidents = 0 }) {
+export default function AdminSidebar({ openIncidents = 0, pendingQuota = 0 }) {
   return (
     <>
       {/* desktop sidebar */}
@@ -27,6 +29,9 @@ export default function AdminSidebar({ openIncidents = 0 }) {
             <span className="flex-1">{i.label}</span>
             {i.to === '/admin/incidents' && openIncidents > 0 && (
               <span className="pill pill-err" style={{ padding: '0 6px' }}>{openIncidents}</span>
+            )}
+            {i.to === '/admin/quota-requests' && pendingQuota > 0 && (
+              <span className="pill pill-warn" style={{ padding: '0 6px' }}>{pendingQuota}</span>
             )}
           </NavLink>
         ))}
