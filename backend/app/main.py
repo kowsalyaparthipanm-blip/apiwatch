@@ -6,8 +6,9 @@ from sqlalchemy import text
 
 from .database import engine, Base
 from . import models
-from .routers import apis, metrics, auth, admin, alerts
-from .checker import start_scheduler, stop_scheduler
+from .routers import apis, metrics, auth, admin, admin_settings, alerts
+from .checker import start_scheduler, stop_scheduler, scheduler
+from .platform_alert import run_platform_check
 
 app = FastAPI(title="APIWatch")
 
@@ -25,6 +26,7 @@ app.include_router(apis.router)
 app.include_router(metrics.router)
 app.include_router(metrics.summary_router)
 app.include_router(admin.router)
+app.include_router(admin_settings.router)
 app.include_router(alerts.router)
 
 
@@ -64,7 +66,20 @@ def startup():
         conn.execute(text(
             "ALTER TABLE incidents ADD COLUMN IF NOT EXISTS acknowledged_by VARCHAR;"
         ))
+        # migration: failed-login lockout columns
+        conn.execute(text(
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS failed_login_count INTEGER NOT NULL DEFAULT 0;"
+        ))
+        conn.execute(text(
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS failed_login_since TIMESTAMPTZ;"
+        ))
+        conn.execute(text(
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS locked_until TIMESTAMPTZ;"
+        ))
     start_scheduler()
+    # "N APIs down at once" check, every 30 seconds
+    scheduler.add_job(run_platform_check, "interval", seconds=30,
+                      id="platform_alert", max_instances=1, coalesce=True)
 
 
 @app.on_event("shutdown")

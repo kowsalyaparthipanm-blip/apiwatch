@@ -1,4 +1,5 @@
 import os
+from datetime import datetime, timedelta, timezone
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -9,6 +10,7 @@ from ..auth import (
     hash_password, verify_password, create_token, get_current_user,
     create_reset_token, verify_reset_token,
 )
+from .. import settings_store as cfg
 from ..audit import log_action
 from ..database import get_db
 from ..emailer import send_email
@@ -69,7 +71,8 @@ def signup(payload: SignupIn, db: Session = Depends(get_db)):
             raise HTTPException(400, "An admin already exists")
         role = "admin"
 
-    user = User(email=email, password_hash=hash_password(payload.password), role=role)
+    user = User(email=email, password_hash=hash_password(payload.password), role=role,
+                api_quota=cfg.get(db, "default_api_quota"))
     db.add(user)
     log_action(db, email, "USER_SIGNUP", role)
     db.commit()
@@ -85,18 +88,58 @@ def signup(payload: SignupIn, db: Session = Depends(get_db)):
     return session_payload(user)
 
 
+def _aware(dt):
+    if dt is not None and dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt
+
+
+def _clear_lock(user: User):
+    user.failed_login_count = 0
+    user.failed_login_since = None
+    user.locked_until = None
+
+
 @router.post("/login")
 def login(payload: LoginIn, db: Session = Depends(get_db)):
     email = payload.email.lower()
     user = db.query(User).filter(User.email == email).first()
+    conf = cfg.get_all(db)
+    now = datetime.now(timezone.utc)
+
+    # 1) locked: refuse even a correct password until the lock ends
+    if user and conf["lockout_enabled"] and user.locked_until and _aware(user.locked_until) > now:
+        minutes = max(1, int((_aware(user.locked_until) - now).total_seconds() // 60) + 1)
+        log_action(db, user.email, "LOGIN_BLOCKED", "Account locked", "Failed")
+        db.commit()
+        raise HTTPException(423, f"Too many failed attempts. Try again in {minutes} minute(s).")
+
+    # 2) wrong email or password
     if not user or not verify_password(payload.password, user.password_hash):
         log_action(db, email, "LOGIN_FAILED", None, "Failed")
+        if user and conf["lockout_enabled"]:
+            window = timedelta(minutes=conf["lockout_window_minutes"])
+            since = _aware(user.failed_login_since)
+            if since is None or now - since > window:
+                user.failed_login_count, user.failed_login_since = 1, now   # new counting window
+            else:
+                user.failed_login_count += 1
+            if user.failed_login_count >= conf["lockout_max_attempts"]:
+                minutes = conf["lockout_duration_minutes"]
+                user.locked_until = now + timedelta(minutes=minutes)
+                user.failed_login_count, user.failed_login_since = 0, None
+                log_action(db, user.email, "LOGIN_LOCKED", f"Locked for {minutes} minute(s)", "Failed")
+                db.commit()
+                raise HTTPException(423, f"Too many failed attempts. Try again in {minutes} minute(s).")
         db.commit()
         raise HTTPException(401, "Wrong email or password")
+
     if not user.is_active:
         log_action(db, user.email, "LOGIN_BLOCKED", "Account suspended", "Failed")
         db.commit()
         raise HTTPException(403, "Account suspended. Contact the admin.")
+
+    _clear_lock(user)  # a good login resets the counter
     log_action(db, user.email, "LOGIN_SUCCESS", user.role)
     db.commit()
     return session_payload(user)
@@ -154,5 +197,6 @@ def forgot_password(payload: ForgotIn, db: Session = Depends(get_db)):
 def reset_password(payload: ResetIn, db: Session = Depends(get_db)):
     user = verify_reset_token(payload.token, db)
     user.password_hash = hash_password(payload.new_password)
+    _clear_lock(user)
     db.commit()
     return {"detail": "Password updated. You can log in now."}

@@ -140,6 +140,14 @@ export const getAdminUserDetail = (id) =>
   apiFetch(`/admin/users/${id}/detail`).then(parse)
 export const getSystemHealth = () => apiFetch('/admin/system').then(parse)
 
+// Settings, platform alert status and failed-login lockout
+export const getAdminSettings = () => apiFetch('/admin/settings').then(parse)
+export const saveAdminSettings = (settings) =>
+  apiFetch('/admin/settings', jsonOpts('PUT', settings)).then(parse)
+export const getLockedAccounts = () => apiFetch('/admin/security/locked').then(parse)
+export const unlockAccount = (id) =>
+  apiFetch(`/admin/users/${id}/unlock`, { method: 'POST' }).then(parse)
+
 // params: { action, result, hours, q, limit }; empty values are skipped
 export const getAudit = (params = {}) => {
   const qs = new URLSearchParams(

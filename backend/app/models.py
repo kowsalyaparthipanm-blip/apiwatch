@@ -22,6 +22,18 @@ class User(Base):
     api_quota = Column(Integer, nullable=False, default=5, server_default="5")
     # suspended users cannot log in and their APIs are not checked
     is_active = Column(Boolean, nullable=False, default=True, server_default="true")
+    # failed-login lockout
+    failed_login_count = Column(Integer, nullable=False, default=0, server_default="0")
+    failed_login_since = Column(DateTime(timezone=True), nullable=True)   # start of the counting window
+    locked_until = Column(DateTime(timezone=True), nullable=True)         # login blocked until this time
+
+
+class AppSetting(Base):
+    """Key/value admin settings. Keys starting with '_' are internal state, not shown as settings."""
+    __tablename__ = "app_settings"
+    key = Column(String, primary_key=True)
+    value = Column(Text, nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
 
 class MonitoredAPI(Base):

@@ -2,6 +2,7 @@ import { Routes, Route, Navigate } from 'react-router-dom'
 import Dashboard from './pages/Dashboard'
 import ApiDetail from './pages/ApiDetail'
 import Login from './pages/Login'
+import Landing from './pages/Landing'
 import Profile from './pages/Profile'
 import ForgotPassword from './pages/ForgotPassword'
 import ResetPassword from './pages/ResetPassword'
@@ -15,6 +16,7 @@ import AdminSystem from './pages/AdminSystem'
 import AdminForecast from './pages/AdminForecast'
 import AdminReports from './pages/AdminReports'
 import AdminUserDetail from './pages/AdminUserDetail'
+import AdminSettings from './pages/AdminSettings'
 import Layout from './components/Layout'
 import AdminShell from './components/AdminShell'
 import { getToken, getRole } from './lib/api'
@@ -23,11 +25,17 @@ function Protected({ children }) {
   return getToken() ? <Layout>{children}</Layout> : <Navigate to="/login" replace />
 }
 
-// user-only home: admin gets sent to the admin panel
-function UserHome({ children }) {
-  if (!getToken()) return <Navigate to="/login" replace />
+// "/" : visitors see the landing page, admins go to the console, users see their dashboard
+function Home() {
+  if (!getToken()) return <Landing />
   if (getRole() === 'admin') return <Navigate to="/admin" replace />
-  return <Layout>{children}</Layout>
+  return <Layout><Dashboard /></Layout>
+}
+
+// /login (and friends): already signed-in people skip straight to their home
+function PublicOnly({ children }) {
+  if (!getToken()) return children
+  return <Navigate to={getRole() === 'admin' ? '/admin' : '/'} replace />
 }
 
 function AdminOnly({ children }) {
@@ -38,11 +46,11 @@ function AdminOnly({ children }) {
 export default function App() {
   return (
     <Routes>
-      <Route path="/login" element={<Login />} />
+      <Route path="/login" element={<PublicOnly><Login /></PublicOnly>} />
       <Route path="/forgot-password" element={<ForgotPassword />} />
       <Route path="/reset-password" element={<ResetPassword />} />
 
-      <Route path="/" element={<UserHome><Dashboard /></UserHome>} />
+      <Route path="/" element={<Home />} />
       <Route path="/apis/:id" element={<Protected><ApiDetail /></Protected>} />
       <Route path="/profile" element={<Protected><Profile /></Protected>} />
 
@@ -55,6 +63,7 @@ export default function App() {
       <Route path="/admin/forecast" element={<AdminOnly><AdminForecast /></AdminOnly>} />
       <Route path="/admin/audit" element={<AdminOnly><AdminAudit /></AdminOnly>} />
       <Route path="/admin/system" element={<AdminOnly><AdminSystem /></AdminOnly>} />
+      <Route path="/admin/settings" element={<AdminOnly><AdminSettings /></AdminOnly>} />
       <Route path="/admin/ml" element={<AdminOnly><AdminMl /></AdminOnly>} />
     </Routes>
   )
