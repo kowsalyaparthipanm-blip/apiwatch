@@ -121,7 +121,7 @@ export default function AdminAnnouncements() {
                 <li key={a.id} className="flex flex-col sm:flex-row sm:items-center gap-3 py-3"
                   style={{ borderTop: '1px solid var(--outline-variant)' }}>
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm break-words">{a.message}</p>
+                    <p className="text-sm wrap-break-word">{a.message}</p>
                     <p className="text-xs muted mt-1">
                       {a.created_by}, {timeAgo(a.created_at)}
                       {a.expires_at && (isExpired(a) ? ', expired' : `, ends ${new Date(a.expires_at).toLocaleString()}`)}

@@ -28,6 +28,8 @@ class User(Base):
     locked_until = Column(DateTime(timezone=True), nullable=True)         # login blocked until this time
     # admin notification bell: everything newer than this counts as unread
     notifications_seen_at = Column(DateTime(timezone=True), nullable=True)
+    # last successful login (shown on the admin Users page)
+    last_login_at = Column(DateTime(timezone=True), nullable=True)
 
 
 class AppSetting(Base):
@@ -109,6 +111,7 @@ class AuditLog(Base):
     target = Column(String, nullable=True)                 # e.g. user email / API name
     result = Column(String, nullable=False, default="Success")
     created_at = Column(DateTime(timezone=True), server_default=func.now(), index=True)
+    ip = Column(String, nullable=True)                     # client IP for login / signup events
 
 
 class QuotaRequest(Base):

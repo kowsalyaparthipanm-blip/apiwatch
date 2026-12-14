@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import Modal from '../components/Modal'
 import BulkBar from '../components/BulkBar'
+import { timeAgo } from '../lib/format'
 import { getAdminUsers, setUserQuota, setUserStatus, setUserRole, deleteUser, bulkUsers } from '../lib/api'
 
 function StatusPill({ u }) {
@@ -18,6 +19,8 @@ export default function AdminUsers() {
   const [quotaVal, setQuotaVal] = useState('')
   const [sel, setSel] = useState(new Set())
   const [notice, setNotice] = useState(null)
+  const [inactive, setInactive] = useState(0)          // 0 = show everyone, else idle for N+ days
+  const [now] = useState(() => Date.now())
 
   const load = () => getAdminUsers().then(setUsers).catch((e) => setError(e.message))
   useEffect(() => { load() }, [])
@@ -34,8 +37,14 @@ export default function AdminUsers() {
     run(() => deleteUser(u.id))
   }
 
+  // idle time counts from the last login, or from the join date if the user never logged in
+  const idleDays = (u) =>
+    (now - new Date(u.last_login_at || u.created_at || now).getTime()) / 86400000
+  const visible = inactive ? users.filter((u) => idleDays(u) >= inactive) : users
+  const countIdle = (d) => users.filter((u) => idleDays(u) >= d).length
+
   // admins and yourself cannot be selected for bulk actions
-  const selectable = users.filter((u) => u.email !== me && u.role !== 'admin')
+  const selectable = visible.filter((u) => u.email !== me && u.role !== 'admin')
   const allSelected = selectable.length > 0 && selectable.every((u) => sel.has(u.id))
 
   function toggleOne(id) {
@@ -72,6 +81,19 @@ export default function AdminUsers() {
       {error && <p style={{ color: 'var(--err-fg)' }}>{error}</p>}
       {notice && <p className="text-sm" style={{ color: 'var(--ok-fg)' }}>{notice}</p>}
 
+      <div className="flex gap-2 flex-wrap items-center">
+        {[{ d: 0, label: 'All users' }, { d: 7, label: 'Idle 7+ days' },
+          { d: 30, label: 'Idle 30+ days' }, { d: 90, label: 'Idle 90+ days' }].map((f) => (
+          <button key={f.d} className={`chip ${inactive === f.d ? 'active' : ''}`}
+            onClick={() => { setInactive(f.d); setSel(new Set()) }}>
+            {f.label}{f.d > 0 ? ` (${countIdle(f.d)})` : ''}
+          </button>
+        ))}
+        <span className="text-xs muted">
+          Idle = no login for that long. Users who never logged in are counted from their join date.
+        </span>
+      </div>
+
       <BulkBar
         count={sel.size}
         onClear={() => setSel(new Set())}
@@ -90,10 +112,13 @@ export default function AdminUsers() {
                 <th style={{ width: 36 }}>
                   <input type="checkbox" checked={allSelected} onChange={toggleAll} aria-label="Select all users" />
                 </th>
-                <th>User</th><th>Role</th><th>Status</th><th>APIs / quota</th><th>Joined</th><th>Actions</th></tr>
+                <th>User</th><th>Role</th><th>Status</th><th>APIs / quota</th><th>Joined</th><th>Last login</th><th>Actions</th></tr>
             </thead>
             <tbody>
-              {users.map((u) => {
+              {visible.length === 0 && (
+                <tr><td colSpan={8} className="text-sm muted">No users match this filter.</td></tr>
+              )}
+              {visible.map((u) => {
                 const isMe = u.email === me
                 return (
                   <tr key={u.id}>
@@ -111,6 +136,10 @@ export default function AdminUsers() {
                     <td><StatusPill u={u} /></td>
                     <td className="mono text-xs">{u.api_count} / {u.role === 'admin' ? '∞' : u.api_quota}</td>
                     <td className="text-xs muted">{u.created_at ? new Date(u.created_at).toLocaleDateString() : '-'}</td>
+                    <td className="text-xs" title={u.last_login_at ? new Date(u.last_login_at).toLocaleString() : ''}
+                      style={idleDays(u) >= 30 ? { color: 'var(--warn-fg)' } : undefined}>
+                      {u.last_login_at ? timeAgo(u.last_login_at) : 'Never'}
+                    </td>
                     <td>
                       {isMe ? (
                         <span className="text-xs muted">Protected</span>

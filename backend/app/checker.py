@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from apscheduler.schedulers.background import BackgroundScheduler
 from sqlalchemy import or_
 
+from . import settings_store as cfg
 from .database import SessionLocal
 from .models import MonitoredAPI, CheckResult, User
 from .alert_engine import evaluate_rules
@@ -58,6 +59,9 @@ def run_due_checks():
     db = SessionLocal()
     state["last_loop"] = datetime.now(timezone.utc)
     try:
+        # maintenance mode: no checks, so no incidents and no alert emails
+        if cfg.get(db, "maintenance_enabled"):
+            return
         # skip paused APIs and APIs owned by suspended users
         apis = (db.query(MonitoredAPI)
                 .outerjoin(User, User.id == MonitoredAPI.user_id)

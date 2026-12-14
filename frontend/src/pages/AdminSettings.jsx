@@ -121,6 +121,21 @@ export default function AdminSettings() {
         <p className="banner banner-warn">Email (SMTP) is not configured on the server, so alert emails are skipped.</p>
       )}
 
+      <article className="card card-amber flex flex-col gap-4">
+        <header className="flex flex-wrap items-center gap-3">
+          <h2 className="font-semibold">Maintenance mode</h2>
+          <span className={`pill ${data.settings.maintenance_enabled ? 'pill-warn' : 'pill-ok'}`}>
+            {data.settings.maintenance_enabled ? 'ON' : 'Off'}
+          </span>
+        </header>
+        <p className="text-sm muted">
+          While this is on, no API checks run, so no incidents are opened and no alert emails are sent.
+          Every user sees a banner that monitoring is paused. Turn it on before you restart or upgrade the server.
+        </p>
+        <Toggle checked={form.maintenance_enabled} onChange={(v) => set('maintenance_enabled', v)}
+          title="Pause monitoring (maintenance mode)" hint="Save changes to apply." />
+      </article>
+
       <article className="card card-indigo flex flex-col gap-4">
         <header className="flex flex-wrap items-center gap-3">
           <h2 className="font-semibold">Platform alert</h2>
@@ -181,6 +196,19 @@ export default function AdminSettings() {
             value={form.lockout_duration_minutes} limits={limits.lockout_duration_minutes}
             disabled={!form.lockout_enabled} onChange={(v) => set('lockout_duration_minutes', v)} />
         </div>
+      </article>
+
+      <article className="card card-indigo flex flex-col gap-4">
+        <h2 className="font-semibold">Data retention</h2>
+        <p className="text-sm muted">
+          Old check results are deleted every night at 3 AM so the database stays small.
+          Charts and reports only show data inside this period.
+        </p>
+        <Toggle checked={form.retention_enabled} onChange={(v) => set('retention_enabled', v)}
+          title="Delete old check results automatically" />
+        <NumberField label="Keep check results for" unit="days"
+          value={form.retention_days} limits={limits.retention_days}
+          disabled={!form.retention_enabled} onChange={(v) => set('retention_days', v)} />
       </article>
 
       <article className="card card-teal flex flex-col gap-4">

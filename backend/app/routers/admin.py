@@ -10,6 +10,7 @@ from sqlalchemy import func, text
 from sqlalchemy.orm import Session
 
 from ..anomaly import analyze
+from .. import settings_store as cfg
 from ..audit import log_action
 from ..auth import require_admin
 from ..checker import state as checker_state
@@ -51,6 +52,7 @@ def list_users(db: Session = Depends(get_db), admin: User = Depends(require_admi
             "created_at": u.created_at.isoformat() if u.created_at else None,
             "api_count": counts.get(u.id, 0),
             "api_quota": u.api_quota,
+            "last_login_at": u.last_login_at.isoformat() if u.last_login_at else None,
         }
         for u in users
     ]
@@ -198,6 +200,7 @@ def system_stats(db: Session = Depends(get_db), admin: User = Depends(require_ad
         "degraded": degraded,
         "down": down,
         "open_incidents": open_incidents,
+        "maintenance": cfg.get(db, "maintenance_enabled"),
         "checks_24h": total,
         "uptime_24h": round(ok / total * 100, 2) if total else None,
         "avg_ms_24h": round(float(avg_ms), 2) if avg_ms is not None else None,

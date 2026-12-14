@@ -10,6 +10,7 @@ const ITEMS = [
   { to: '/admin/reports', label: 'Reports', icon: 'analytics' },
   { to: '/admin/forecast', label: 'Forecast', icon: 'trending_up' },
   { to: '/admin/audit', label: 'Audit log', icon: 'history' },
+  { to: '/admin/suspicious', label: 'Suspicious activity', icon: 'gpp_maybe' },
   { to: '/admin/system', label: 'System health', icon: 'monitor_heart' },
   { to: '/admin/settings', label: 'Settings', icon: 'settings' },
   { to: '/admin/ml', label: 'ML health', icon: 'psychology' },

@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
+from .. import settings_store as cfg
 from ..audit import log_action
 from ..auth import get_current_user, require_admin
 from ..database import get_db
@@ -34,7 +35,16 @@ def active(db: Session = Depends(get_db), user: User = Depends(get_current_user)
             .filter(Announcement.is_active.is_(True),
                     or_(Announcement.expires_at.is_(None), Announcement.expires_at > now))
             .order_by(Announcement.id.desc()).limit(5).all())
-    return [_out(a) for a in rows]
+    out = [_out(a) for a in rows]
+    if cfg.get(db, "maintenance_enabled"):
+        # shown automatically while maintenance mode is on; "sticky" = users cannot dismiss it
+        out.insert(0, {
+            "id": "maintenance",
+            "message": "Maintenance mode is on. Monitoring is paused, so no checks run and no alerts are sent.",
+            "level": "warning", "is_active": True, "sticky": True,
+            "created_by": "system", "created_at": None, "expires_at": None,
+        })
+    return out
 
 
 # ---------------- admin ----------------

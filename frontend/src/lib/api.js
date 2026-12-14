@@ -217,3 +217,8 @@ export const setAnnouncementActive = (id, is_active) =>
   apiFetch(`/admin/announcements/${id}`, jsonOpts('PATCH', { is_active })).then(parse)
 export const deleteAnnouncement = (id) =>
   apiFetch(`/admin/announcements/${id}`, { method: 'DELETE' }).then(parse)
+
+// ---------- Admin insights & suspicious activity ----------
+
+export const getInsights = () => apiFetch('/admin/insights').then(parse)
+export const getSuspicious = () => apiFetch('/admin/suspicious').then(parse)

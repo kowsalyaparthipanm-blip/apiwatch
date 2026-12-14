@@ -17,12 +17,13 @@ import AdminForecast from './pages/AdminForecast'
 import AdminReports from './pages/AdminReports'
 import AdminUserDetail from './pages/AdminUserDetail'
 import AdminSettings from './pages/AdminSettings'
+import AdminQuotaRequests from './pages/AdminQuotaRequests'
+import AdminAnnouncements from './pages/AdminAnnouncements'
+import AdminSuspicious from './pages/AdminSuspicious'
+import QuotaRequests from './pages/QuotaRequests'
 import Layout from './components/Layout'
 import AdminShell from './components/AdminShell'
 import { getToken, getRole } from './lib/api'
-import AdminQuotaRequests from './pages/AdminQuotaRequests'
-import AdminAnnouncements from './pages/AdminAnnouncements'
-import QuotaRequests from './pages/QuotaRequests'
 
 function Protected({ children }) {
   return getToken() ? <Layout>{children}</Layout> : <Navigate to="/login" replace />
@@ -56,22 +57,25 @@ export default function App() {
       <Route path="/" element={<Home />} />
       <Route path="/apis/:id" element={<Protected><ApiDetail /></Protected>} />
       <Route path="/profile" element={<Protected><Profile /></Protected>} />
+      <Route path="/quota" element={<Protected><QuotaRequests /></Protected>} />
 
       <Route path="/admin" element={<AdminOnly><AdminOverview /></AdminOnly>} />
       <Route path="/admin/users/:id" element={<AdminOnly><AdminUserDetail /></AdminOnly>} />
       <Route path="/admin/users" element={<AdminOnly><AdminUsers /></AdminOnly>} />
       <Route path="/admin/apis" element={<AdminOnly><AdminApis /></AdminOnly>} />
       <Route path="/admin/incidents" element={<AdminOnly><AdminIncidents /></AdminOnly>} />
+      <Route path="/admin/quota-requests" element={<AdminOnly><AdminQuotaRequests /></AdminOnly>} />
+      <Route path="/admin/suspicious" element={<AdminOnly><AdminSuspicious /></AdminOnly>} />
+      <Route path="/admin/announcements" element={<AdminOnly><AdminAnnouncements /></AdminOnly>} />
       <Route path="/admin/reports" element={<AdminOnly><AdminReports /></AdminOnly>} />
       <Route path="/admin/forecast" element={<AdminOnly><AdminForecast /></AdminOnly>} />
       <Route path="/admin/audit" element={<AdminOnly><AdminAudit /></AdminOnly>} />
       <Route path="/admin/system" element={<AdminOnly><AdminSystem /></AdminOnly>} />
       <Route path="/admin/settings" element={<AdminOnly><AdminSettings /></AdminOnly>} />
       <Route path="/admin/ml" element={<AdminOnly><AdminMl /></AdminOnly>} />
-      <Route path="/quota" element={<Protected><QuotaRequests /></Protected>} />
-<Route path="/admin/quota-requests" element={<AdminOnly><AdminQuotaRequests /></AdminOnly>} />
-<Route path="/admin/announcements" element={<AdminOnly><AdminAnnouncements /></AdminOnly>} />
-<Route path="*" element={<Navigate to="/" replace />} />
+
+      {/* unknown address: go home instead of a blank page */}
+      <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   )
 }

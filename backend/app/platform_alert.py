@@ -157,6 +157,8 @@ def run_platform_check():
     """Scheduler entry point: never raises, so one bad run cannot stop the job."""
     db = SessionLocal()
     try:
+        if cfg.get(db, "maintenance_enabled"):
+            return
         check_platform(db)
     except Exception:
         db.rollback()

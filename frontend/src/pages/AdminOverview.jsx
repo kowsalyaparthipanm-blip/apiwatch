@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, ResponsiveContainer } from 'recharts'
-import { getAdminStats, getAdminReport, getAdminRisk } from '../lib/api'
+import { getAdminStats, getAdminReport, getAdminRisk, getInsights } from '../lib/api'
 
 const RANGES = [
   { label: '1h', hours: 1 },
@@ -28,6 +28,7 @@ export default function AdminOverview() {
   const [stats, setStats] = useState(null)
   const [report, setReport] = useState([])
   const [risk, setRisk] = useState([])
+  const [insights, setInsights] = useState(null)
   const [hours, setHours] = useState(24)
   const [error, setError] = useState('')
 
@@ -52,6 +53,13 @@ export default function AdminOverview() {
     return () => clearInterval(t)
   }, [])
 
+  useEffect(() => {
+    const load = () => getInsights().then(setInsights).catch(() => {})
+    load()
+    const t = setInterval(load, 60000)
+    return () => clearInterval(t)
+  }, [])
+
   const chartData = report.filter((r) => r.avg_ms != null).map((r) => ({ name: r.name, avg_ms: Math.round(r.avg_ms) }))
   const board = risk.filter((r) => r.ready).sort((a, b) => b.risk_score - a.risk_score).slice(0, 6)
   const learning = risk.filter((r) => !r.ready).length
@@ -71,6 +79,13 @@ export default function AdminOverview() {
       </div>
 
       {error && <p style={{ color: 'var(--err-fg)' }}>{error}</p>}
+
+      {stats?.maintenance && (
+        <p className="banner banner-warn">
+          Maintenance mode is ON. Checks and alert emails are paused.{' '}
+          <Link to="/admin/settings" className="underline font-semibold">Turn it off in Settings</Link>
+        </p>
+      )}
 
       <section className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4 items-stretch">
         <StatCard label="Total users" value={stats?.total_users} accent="indigo" />
@@ -169,6 +184,70 @@ export default function AdminOverview() {
           )}
         </article>
       </section>
+
+      {insights && (
+        <section className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
+          <article className="card card-amber flex flex-col gap-4" style={{ padding: 24 }}>
+            <h2 className="font-semibold">Slowest APIs (24h)</h2>
+            {insights.slowest.length === 0 ? (
+              <p className="text-sm muted">Not enough check data yet.</p>
+            ) : (
+              <ul className="flex flex-col gap-3">
+                {insights.slowest.map((a) => (
+                  <li key={a.api_id} className="flex flex-col gap-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <Link to={`/apis/${a.api_id}`} className="text-sm font-medium hover:underline truncate">{a.name}</Link>
+                      <span className="mono text-xs">{Math.round(a.avg_ms)}ms avg</span>
+                    </div>
+                    <div className="h-1.5 rounded-full" style={{ background: 'var(--surface-elevated)' }}>
+                      <div className="h-1.5 rounded-full"
+                        style={{ width: `${Math.max(4, (a.avg_ms / insights.slowest[0].avg_ms) * 100)}%`, background: '#d97706' }} />
+                    </div>
+                    <span className="text-xs muted">
+                      {a.owner ?? 'unknown'}{a.p95_ms != null ? ` - p95 ${Math.round(a.p95_ms)}ms` : ''}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </article>
+
+          <article className="card card-pink flex flex-col gap-4" style={{ padding: 24 }}>
+            <h2 className="font-semibold">Most incidents (30 days)</h2>
+            {insights.incident_users.length === 0 ? (
+              <p className="text-sm muted">No incidents in the last 30 days.</p>
+            ) : (
+              <ul className="flex flex-col">
+                {insights.incident_users.map((u) => (
+                  <li key={u.user_id} className="flex items-center justify-between gap-2 py-2"
+                    style={{ borderTop: '1px solid var(--outline-variant)' }}>
+                    <Link to={`/admin/users/${u.user_id}`} className="text-sm hover:underline truncate">{u.email}</Link>
+                    <span className="pill pill-err">{u.incidents}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </article>
+
+          <article className="card card-teal flex flex-col gap-4" style={{ padding: 24 }}>
+            <h2 className="font-semibold">New signups (14 days)</h2>
+            <div className="inset" style={{ height: 180 }}>
+              <ResponsiveContainer>
+                <BarChart data={insights.signups.map((d) => ({ ...d, label: d.day.slice(5) }))}>
+                  <CartesianGrid strokeDasharray="3 3" />
+                  <XAxis dataKey="label" tick={{ fontSize: 10 }} interval={2} />
+                  <YAxis allowDecimals={false} width={28} />
+                  <Tooltip />
+                  <Bar dataKey="signups" name="Signups" fill="#0d9488" radius={[3, 3, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+            <span className="text-xs muted">
+              {insights.signups.reduce((n, d) => n + d.signups, 0)} new users in 14 days
+            </span>
+          </article>
+        </section>
+      )}
     </>
   )
 }

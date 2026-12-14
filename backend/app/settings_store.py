@@ -20,6 +20,9 @@ SPEC: dict[str, dict] = {
     "lockout_max_attempts": {"type": "int", "default": 5, "min": 3, "max": 20},
     "lockout_window_minutes": {"type": "int", "default": 15, "min": 1, "max": 1440},
     "lockout_duration_minutes": {"type": "int", "default": 15, "min": 1, "max": 1440},
+    "maintenance_enabled": {"type": "bool", "default": False},
+    "retention_enabled": {"type": "bool", "default": True},
+    "retention_days": {"type": "int", "default": 30, "min": 1, "max": 365},
 }
 
 

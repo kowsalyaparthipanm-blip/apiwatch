@@ -8,10 +8,11 @@ from .database import engine, Base
 from . import models
 from .routers import (
     apis, metrics, auth, admin, admin_settings, alerts,
-    quota_requests, announcements, notifications,
+    quota_requests, announcements, notifications, insights,
 )
 from .checker import start_scheduler, stop_scheduler, scheduler
 from .platform_alert import run_platform_check
+from .retention import run_retention_cleanup
 
 app = FastAPI(title="APIWatch")
 
@@ -36,6 +37,7 @@ app.include_router(quota_requests.admin_router)
 app.include_router(announcements.router)
 app.include_router(announcements.admin_router)
 app.include_router(notifications.router)
+app.include_router(insights.router)
 
 
 @app.on_event("startup")
@@ -88,10 +90,20 @@ def startup():
         conn.execute(text(
             "ALTER TABLE users ADD COLUMN IF NOT EXISTS notifications_seen_at TIMESTAMPTZ;"
         ))
+        # migration: last login time + client IP on audit rows
+        conn.execute(text(
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ;"
+        ))
+        conn.execute(text(
+            "ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS ip VARCHAR;"
+        ))
     start_scheduler()
     # "N APIs down at once" check, every 30 seconds
     scheduler.add_job(run_platform_check, "interval", seconds=30,
                       id="platform_alert", max_instances=1, coalesce=True)
+    # delete old check results every night at 3 AM
+    scheduler.add_job(run_retention_cleanup, "cron", hour=3, minute=0,
+                      id="retention_cleanup", max_instances=1, coalesce=True)
 
 
 @app.on_event("shutdown")

@@ -32,7 +32,7 @@ export default function AnnouncementBanner() {
     try { localStorage.setItem(KEY, JSON.stringify(next)) } catch { /* ignore */ }
   }
 
-  const visible = list.filter((a) => !dismissed.includes(a.id))
+  const visible = list.filter((a) => a.sticky || !dismissed.includes(a.id))
   if (visible.length === 0) return null
 
   return (
@@ -43,9 +43,11 @@ export default function AnnouncementBanner() {
           <div key={a.id} className={`banner ${l.cls}`} role="status">
             <span className="material-symbols-outlined" style={{ fontSize: 20 }}>{l.icon}</span>
             <p className="flex-1 text-sm">{a.message}</p>
-            <button onClick={() => dismiss(a.id)} aria-label="Dismiss announcement" className="muted">
-              <span className="material-symbols-outlined" style={{ fontSize: 18 }}>close</span>
-            </button>
+            {!a.sticky && (
+              <button onClick={() => dismiss(a.id)} aria-label="Dismiss announcement" className="muted">
+                <span className="material-symbols-outlined" style={{ fontSize: 18 }}>close</span>
+              </button>
+            )}
           </div>
         )
       })}
