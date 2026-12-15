@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 from sqlalchemy.orm import Session
 from . import models
 from .emailer import send_email
+from .webhook import notify
 
 
 def _is_breach(rule, r) -> bool:
@@ -58,6 +59,7 @@ def evaluate_rules(db: Session, api: models.MonitoredAPI):
             db.add(models.Incident(api_id=api.id, rule_id=rule.id,
                                    user_id=api.user_id, reason=reason))
             db.commit()
+            notify(db, "incident", f"[APIWatch] ALERT: {reason}\nURL: {api.url}")
             if rule.email_enabled and owner:
                 send_email(
                     owner.email,
@@ -70,6 +72,7 @@ def evaluate_rules(db: Session, api: models.MonitoredAPI):
             open_inc.status = "resolved"
             open_inc.resolved_at = datetime.now(timezone.utc)
             db.commit()
+            notify(db, "incident", f"[APIWatch] RECOVERED: {label} is healthy again.\nURL: {api.url}")
             if rule.email_enabled and owner:
                 send_email(
                     owner.email,

@@ -222,3 +222,11 @@ export const deleteAnnouncement = (id) =>
 
 export const getInsights = () => apiFetch('/admin/insights').then(parse)
 export const getSuspicious = () => apiFetch('/admin/suspicious').then(parse)
+
+// ---------- Digest email, webhook test, force logout ----------
+
+export const sendDigestPreview = () => apiFetch('/admin/digest/send', { method: 'POST' }).then(parse)
+export const testWebhook = (url) =>
+  apiFetch('/admin/webhook/test', jsonOpts('POST', { url })).then(parse)
+export const forceLogoutUser = (id) =>
+  apiFetch(`/admin/users/${id}/logout`, { method: 'POST' }).then(parse)

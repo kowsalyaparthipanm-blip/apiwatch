@@ -26,9 +26,10 @@ def verify_password(password: str, hashed: str) -> bool:
     return bcrypt.checkpw(password.encode(), hashed.encode())
 
 
-def create_token(user_id: int) -> str:
+def create_token(user_id: int, version: int = 0) -> str:
     payload = {
         "sub": str(user_id),
+        "tv": version or 0,   # must match users.token_version, else the session was revoked
         "exp": datetime.now(timezone.utc) + timedelta(hours=TOKEN_HOURS),
     }
     return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
@@ -51,6 +52,8 @@ def get_current_user(
         raise HTTPException(401, "User not found")
     if not user.is_active:
         raise HTTPException(401, "Account suspended")
+    if payload.get("tv", 0) != (user.token_version or 0):
+        raise HTTPException(401, "Session ended. Please log in again.")
     return user
 
 

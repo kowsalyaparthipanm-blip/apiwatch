@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import Modal from '../components/Modal'
 import BulkBar from '../components/BulkBar'
 import { timeAgo } from '../lib/format'
-import { getAdminUsers, setUserQuota, setUserStatus, setUserRole, deleteUser, bulkUsers } from '../lib/api'
+import { getAdminUsers, setUserQuota, setUserStatus, setUserRole, deleteUser, bulkUsers, forceLogoutUser } from '../lib/api'
 
 function StatusPill({ u }) {
   if (!u.is_active) return <span className="pill pill-paused">Suspended</span>
@@ -31,6 +31,10 @@ export default function AdminUsers() {
   }
 
   const suspend = (u) => run(() => setUserStatus(u.id, !u.is_active))
+  const forceLogout = (u) => {
+    if (!window.confirm(`Log ${u.email} out of every device? They will have to log in again.`)) return
+    run(async () => { await forceLogoutUser(u.id); setNotice(`${u.email} was logged out everywhere.`) })
+  }
   const toggleRole = (u) => run(() => setUserRole(u.id, u.role === 'admin' ? 'user' : 'admin'))
   const remove = (u) => {
     if (!window.confirm(`Delete ${u.email}, their ${u.api_count} APIs and all check data?`)) return
@@ -157,6 +161,7 @@ export default function AdminUsers() {
                           <button className="btn-sm" onClick={() => toggleRole(u)}>
                             {u.role === 'admin' ? 'Make user' : 'Make admin'}
                           </button>
+                          <button className="btn-sm" onClick={() => forceLogout(u)}>Log out everywhere</button>
                           <button className="btn-sm btn-sm-danger" onClick={() => remove(u)}>Delete</button>
                         </div>
                       )}

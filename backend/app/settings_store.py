@@ -4,7 +4,9 @@ Every public setting has a type, a default and limits, so bad values are rejecte
 before they reach the database. Internal state keys start with '_' and are never
 listed as settings.
 """
+import ipaddress
 from typing import Any
+from urllib.parse import urlparse
 
 from sqlalchemy.orm import Session
 
@@ -21,6 +23,14 @@ SPEC: dict[str, dict] = {
     "lockout_window_minutes": {"type": "int", "default": 15, "min": 1, "max": 1440},
     "lockout_duration_minutes": {"type": "int", "default": 15, "min": 1, "max": 1440},
     "maintenance_enabled": {"type": "bool", "default": False},
+    "escalation_enabled": {"type": "bool", "default": True},
+    "escalation_minutes": {"type": "int", "default": 30, "min": 5, "max": 1440},
+    "digest_enabled": {"type": "bool", "default": False},
+    "digest_frequency": {"type": "str", "default": "daily", "choices": ["daily", "weekly"], "max_len": 10},
+    "digest_hour": {"type": "int", "default": 3, "min": 0, "max": 23},          # UTC hour
+    "webhook_url": {"type": "str", "default": "", "max_len": 500, "check": "webhook_url"},
+    "webhook_incidents": {"type": "bool", "default": True},
+    "webhook_platform": {"type": "bool", "default": True},
     "retention_enabled": {"type": "bool", "default": True},
     "retention_days": {"type": "int", "default": 30, "min": 1, "max": 365},
 }
@@ -37,6 +47,8 @@ def _decode(key: str, raw: str):
     try:
         if spec["type"] == "bool":
             return raw == "true"
+        if spec["type"] == "str":
+            return raw
         return int(raw)
     except ValueError:
         return spec["default"]  # corrupted row: fall back to the default
@@ -55,6 +67,24 @@ def get(db: Session, key: str):
     return _decode(key, row.value) if row else SPEC[key]["default"]
 
 
+def check_webhook_url(url: str):
+    """Empty = off. Otherwise a public https address (no localhost / private network)."""
+    if url == "":
+        return
+    p = urlparse(url)
+    host = (p.hostname or "").lower()
+    if p.scheme != "https" or not host:
+        raise ValueError("webhook_url must be a full https:// address")
+    if host == "localhost" or host.endswith((".local", ".internal")):
+        raise ValueError("webhook_url must be a public address")
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return  # a normal host name
+    if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved:
+        raise ValueError("webhook_url must be a public address")
+
+
 def validate(updates: dict) -> dict:
     """Return cleaned updates or raise ValueError with a readable message."""
     if not isinstance(updates, dict) or not updates:
@@ -67,6 +97,16 @@ def validate(updates: dict) -> dict:
         if spec["type"] == "bool":
             if not isinstance(value, bool):
                 raise ValueError(f"{key} must be true or false")
+        elif spec["type"] == "str":
+            if not isinstance(value, str):
+                raise ValueError(f"{key} must be text")
+            value = value.strip()
+            if len(value) > spec["max_len"]:
+                raise ValueError(f"{key} must be at most {spec['max_len']} characters")
+            if "choices" in spec and value not in spec["choices"]:
+                raise ValueError(f"{key} must be one of: {', '.join(spec['choices'])}")
+            if spec.get("check") == "webhook_url":
+                check_webhook_url(value)
         else:
             if isinstance(value, bool) or not isinstance(value, int):
                 raise ValueError(f"{key} must be a whole number")

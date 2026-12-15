@@ -1,5 +1,8 @@
 import { Routes, Route, Navigate } from 'react-router-dom'
 import Dashboard from './pages/Dashboard'
+import UserOverview from './pages/UserOverview'
+import UserIncidents from './pages/UserIncidents'
+import UserForecast from './pages/UserForecast'
 import ApiDetail from './pages/ApiDetail'
 import Login from './pages/Login'
 import Landing from './pages/Landing'
@@ -33,7 +36,7 @@ function Protected({ children }) {
 function Home() {
   if (!getToken()) return <Landing />
   if (getRole() === 'admin') return <Navigate to="/admin" replace />
-  return <Layout><Dashboard /></Layout>
+  return <Layout><UserOverview /></Layout>
 }
 
 // /login (and friends): already signed-in people skip straight to their home
@@ -55,6 +58,9 @@ export default function App() {
       <Route path="/reset-password" element={<ResetPassword />} />
 
       <Route path="/" element={<Home />} />
+      <Route path="/apis" element={<Protected><Dashboard /></Protected>} />
+      <Route path="/incidents" element={<Protected><UserIncidents /></Protected>} />
+      <Route path="/forecast" element={<Protected><UserForecast /></Protected>} />
       <Route path="/apis/:id" element={<Protected><ApiDetail /></Protected>} />
       <Route path="/profile" element={<Protected><Profile /></Protected>} />
       <Route path="/quota" element={<Protected><QuotaRequests /></Protected>} />

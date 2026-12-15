@@ -17,6 +17,7 @@ from . import settings_store as cfg
 from .audit import log_action
 from .database import SessionLocal
 from .emailer import send_email
+from .webhook import notify
 from .models import CheckResult, MonitoredAPI, User
 
 logger = logging.getLogger("apiwatch.platform_alert")
@@ -98,6 +99,7 @@ def check_platform(db: Session, now: datetime | None = None, send=send_email) ->
     def mail(subject: str, body: str):
         for to in admins:
             send(to, subject, body)
+        notify(db, "platform", f"{subject}\n\n{body}")
 
     if state != "active":
         if len(down) >= threshold:

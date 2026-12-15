@@ -125,6 +125,20 @@ def delete_user(user_id: int, db: Session = Depends(get_db),
 
 # ---------------- apis ----------------
 
+@router.post("/users/{user_id}/logout")
+def force_logout(user_id: int, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    """End every session of a user: their old tokens stop working at once."""
+    if user_id == admin.id:
+        raise HTTPException(400, "Use the normal Log out button for your own account")
+    user = db.get(User, user_id)
+    if not user:
+        raise HTTPException(404, "User not found")
+    user.token_version = (user.token_version or 0) + 1
+    log_action(db, admin.email, "USER_FORCED_LOGOUT", user.email)
+    db.commit()
+    return {"id": user.id, "email": user.email}
+
+
 @router.get("/apis")
 def list_all_apis(db: Session = Depends(get_db), admin: User = Depends(require_admin)):
     rows = (

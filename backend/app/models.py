@@ -30,6 +30,8 @@ class User(Base):
     notifications_seen_at = Column(DateTime(timezone=True), nullable=True)
     # last successful login (shown on the admin Users page)
     last_login_at = Column(DateTime(timezone=True), nullable=True)
+    # bumped by "force logout": every token issued before the bump stops working
+    token_version = Column(Integer, nullable=False, default=0, server_default="0")
 
 
 class AppSetting(Base):
@@ -92,6 +94,9 @@ class Incident(Base):
     # acknowledged = an admin has seen the incident and is working on it
     acknowledged_at = Column(DateTime(timezone=True), nullable=True)
     acknowledged_by = Column(String, nullable=True)           # admin email
+    # escalation: reminder emails sent while nobody acknowledges the incident
+    escalated_at = Column(DateTime(timezone=True), nullable=True)
+    escalation_count = Column(Integer, nullable=False, default=0, server_default="0")
 
 
 class IncidentNote(Base):

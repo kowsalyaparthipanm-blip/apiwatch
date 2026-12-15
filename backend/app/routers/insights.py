@@ -42,11 +42,8 @@ SLOWEST_SQL = text("""
 """)
 
 
-@router.get("/insights")
-def insights(db: Session = Depends(get_db), admin: User = Depends(require_admin)):
-    now = datetime.now(timezone.utc)
-
-    # 1) top 5 slowest APIs, last 24h
+def slowest_apis(db: Session) -> list[dict]:
+    """Top 5 slowest APIs, last 24h (also used by the summary email)."""
     slow_rows = db.execute(SLOWEST_SQL).all()
     names = {}
     if slow_rows:
@@ -55,7 +52,7 @@ def insights(db: Session = Depends(get_db), admin: User = Depends(require_admin)
                          .outerjoin(User, User.id == MonitoredAPI.user_id)
                          .filter(MonitoredAPI.id.in_(ids)).all()):
             names[a.id] = (a.name, owner)
-    slowest = [{
+    return [{
         "api_id": r.api_id,
         "name": names.get(r.api_id, ("API " + str(r.api_id), None))[0],
         "owner": names.get(r.api_id, (None, None))[1],
@@ -63,6 +60,14 @@ def insights(db: Session = Depends(get_db), admin: User = Depends(require_admin)
         "p95_ms": round(float(r.p95_ms), 1) if r.p95_ms is not None else None,
         "checks": r.checks,
     } for r in slow_rows]
+
+
+@router.get("/insights")
+def insights(db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    now = datetime.now(timezone.utc)
+
+    # 1) top 5 slowest APIs, last 24h
+    slowest = slowest_apis(db)
 
     # 2) users whose APIs had the most incidents, last 30 days
     since30 = now - timedelta(days=30)
@@ -89,6 +94,10 @@ def insights(db: Session = Depends(get_db), admin: User = Depends(require_admin)
 
 @router.get("/suspicious")
 def suspicious(db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    return suspicious_summary(db)
+
+
+def suspicious_summary(db: Session) -> dict:
     now = datetime.now(timezone.utc)
     since = now - timedelta(hours=WINDOW_HOURS)
 

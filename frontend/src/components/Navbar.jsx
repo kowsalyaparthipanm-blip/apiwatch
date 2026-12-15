@@ -31,7 +31,7 @@ export default function Navbar() {
             {isAdmin ? (
               <NavLink to="/admin" className={linkCls}>Admin</NavLink>
             ) : (
-              <NavLink to="/" end className={linkCls}>Dashboard</NavLink>
+              <NavLink to="/" end className={linkCls}>Overview</NavLink>
             )}
             <NavLink to="/profile" className={linkCls}>Profile</NavLink>
           </nav>

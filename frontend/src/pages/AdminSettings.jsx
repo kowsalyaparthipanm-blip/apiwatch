@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { getAdminSettings, saveAdminSettings, getLockedAccounts, unlockAccount } from '../lib/api'
+import {
+  getAdminSettings, saveAdminSettings, getLockedAccounts, unlockAccount,
+  sendDigestPreview, testWebhook,
+} from '../lib/api'
 
 const fmt = (d) => (d ? new Date(d).toLocaleString() : '-')
 
@@ -33,6 +36,38 @@ function NumberField({ label, value, onChange, limits, unit, disabled }) {
   )
 }
 
+// Text input
+function TextField({ label, value, onChange, placeholder, disabled, hint }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <label className="label">{label}</label>
+      <input type="text" className="field" value={value} disabled={disabled} placeholder={placeholder}
+        autoComplete="off" onChange={(e) => onChange(e.target.value)} />
+      {hint && <span className="text-xs muted">{hint}</span>}
+    </div>
+  )
+}
+
+// Dropdown
+function SelectField({ label, value, onChange, options, disabled }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <label className="label">{label}</label>
+      <select className="field" style={{ maxWidth: 220 }} value={value} disabled={disabled}
+        onChange={(e) => onChange(e.target.value)}>
+        {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+      </select>
+    </div>
+  )
+}
+
+// "3" (UTC hour) -> "8:30 AM" India time, so the admin does not have to calculate
+function istLabel(utcHour) {
+  const mins = ((Number(utcHour) || 0) * 60 + 330) % 1440
+  const h = Math.floor(mins / 60), m = mins % 60
+  return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`
+}
+
 export default function AdminSettings() {
   const [data, setData] = useState(null)       // last response from the server
   const [form, setForm] = useState(null)       // editable copy
@@ -40,6 +75,9 @@ export default function AdminSettings() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
   const [notice, setNotice] = useState(null)
+  const [preview, setPreview] = useState(null)   // result of "email me a preview"
+  const [hook, setHook] = useState(null)         // result of "send test message"
+  const [acting, setActing] = useState(null)      // which side button is running
 
   async function load() {
     try {
@@ -104,6 +142,24 @@ export default function AdminSettings() {
   async function onUnlock(u) {
     setError(null)
     try { await unlockAccount(u.id); setNotice(`Unlocked ${u.email}.`); load() } catch (e) { setError(e.message) }
+  }
+
+  async function onPreview() {
+    setError(null)
+    setActing('preview')
+    try { setPreview(await sendDigestPreview()) } catch (e) { setError(e.message) }
+    finally { setActing(null) }
+  }
+
+  async function onTestHook() {
+    setError(null)
+    setHook(null)
+    setActing('hook')
+    try {
+      await testWebhook(form.webhook_url)
+      setHook({ ok: true, text: 'Test message sent. Check your Slack or Discord channel.' })
+    } catch (e) { setHook({ ok: false, text: e.message }) }
+    finally { setActing(null) }
   }
 
   const active = platform.state === 'active'
@@ -195,6 +251,81 @@ export default function AdminSettings() {
           <NumberField label="Lock lasts" unit="minutes"
             value={form.lockout_duration_minutes} limits={limits.lockout_duration_minutes}
             disabled={!form.lockout_enabled} onChange={(v) => set('lockout_duration_minutes', v)} />
+        </div>
+      </article>
+
+      <article className="card card-pink flex flex-col gap-4">
+        <h2 className="font-semibold">Incident escalation</h2>
+        <p className="text-sm muted">
+          If an incident stays open and nobody clicks Acknowledge, every admin gets a reminder email
+          (up to 3 reminders per incident). Acknowledging the incident stops them.
+        </p>
+        <Toggle checked={form.escalation_enabled} onChange={(v) => set('escalation_enabled', v)}
+          title="Send reminders for unacknowledged incidents" />
+        <NumberField label="Remind after" unit="minutes"
+          value={form.escalation_minutes} limits={limits.escalation_minutes}
+          disabled={!form.escalation_enabled} onChange={(v) => set('escalation_minutes', v)} />
+      </article>
+
+      <article className="card card-teal flex flex-col gap-4">
+        <h2 className="font-semibold">Summary email</h2>
+        <p className="text-sm muted">
+          One email to every admin with uptime, incidents, quota requests waiting, new signups and
+          suspicious activity.
+        </p>
+        <Toggle checked={form.digest_enabled} onChange={(v) => set('digest_enabled', v)}
+          title="Send a summary email automatically" />
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <SelectField label="How often" value={form.digest_frequency} disabled={!form.digest_enabled}
+            onChange={(v) => set('digest_frequency', v)}
+            options={[{ value: 'daily', label: 'Every day' }, { value: 'weekly', label: 'Every Monday' }]} />
+          <div className="flex flex-col gap-1">
+            <NumberField label="Send at (UTC hour)" unit="o'clock"
+              value={form.digest_hour} limits={limits.digest_hour}
+              disabled={!form.digest_enabled} onChange={(v) => set('digest_hour', v)} />
+            <span className="text-xs muted">That is {istLabel(form.digest_hour)} India time.</span>
+          </div>
+        </div>
+        <div className="flex flex-col gap-3">
+          <div>
+            <button className="btn-ghost" onClick={onPreview} disabled={acting === 'preview'}>
+              {acting === 'preview' ? 'Building...' : 'Email me a preview now'}
+            </button>
+            <span className="text-xs muted ml-3">Uses the saved settings and goes only to you.</span>
+          </div>
+          {preview && (
+            <div className="inset" style={{ padding: 12 }}>
+              <p className="text-xs muted mb-2">
+                {preview.emailed ? `Sent to ${preview.to}.` : 'Email (SMTP) is not configured, so this is only shown here.'}
+              </p>
+              <pre className="mono text-xs whitespace-pre-wrap">{preview.body}</pre>
+            </div>
+          )}
+        </div>
+      </article>
+
+      <article className="card card-amber flex flex-col gap-4">
+        <h2 className="font-semibold">Slack / Discord alerts</h2>
+        <p className="text-sm muted">
+          Send incident and platform alerts to a chat channel too. Create an incoming webhook in Slack
+          or Discord and paste its address here. Leave it empty to turn this off.
+        </p>
+        <TextField label="Webhook URL" value={form.webhook_url} placeholder="https://hooks.slack.com/services/..."
+          hint="Must start with https://. Treat it like a password: anyone with it can post to your channel."
+          onChange={(v) => { set('webhook_url', v); setHook(null) }} />
+        <div className="flex flex-col gap-2">
+          <Toggle checked={form.webhook_incidents} onChange={(v) => set('webhook_incidents', v)}
+            title="Incident alerts and recoveries" />
+          <Toggle checked={form.webhook_platform} onChange={(v) => set('webhook_platform', v)}
+            title="Platform-wide alerts" />
+        </div>
+        <div>
+          <button className="btn-ghost" onClick={onTestHook} disabled={acting === 'hook' || !form.webhook_url.trim()}>
+            {acting === 'hook' ? 'Sending...' : 'Send test message'}
+          </button>
+          {hook && (
+            <span className="text-sm ml-3" style={{ color: hook.ok ? 'var(--ok-fg)' : 'var(--err-fg)' }}>{hook.text}</span>
+          )}
         </div>
       </article>
 

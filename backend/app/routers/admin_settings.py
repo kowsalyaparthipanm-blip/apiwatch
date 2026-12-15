@@ -1,6 +1,9 @@
 from datetime import datetime, timezone
 
+from typing import Optional
+
 from fastapi import APIRouter, Body, Depends, HTTPException
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from .. import settings_store as cfg
@@ -9,6 +12,9 @@ from ..auth import require_admin
 from ..database import get_db
 from ..emailer import configured as smtp_configured
 from ..models import User
+from ..digest import build_digest, admin_emails
+from ..emailer import send_email
+from .. import webhook
 from ..platform_alert import status as platform_status
 
 router = APIRouter(prefix="/admin", tags=["admin-settings"])
@@ -41,7 +47,9 @@ def update_settings(updates: dict = Body(...), db: Session = Depends(get_db),
     except ValueError as e:
         raise HTTPException(422, str(e))
     if changed:
-        summary = ", ".join(f"{k}: {old} -> {new}" for k, (old, new) in changed.items())
+        def _show(k, v):
+            return ("set" if v else "empty") if k == "webhook_url" else v   # never log the secret URL
+        summary = ", ".join(f"{k}: {_show(k, old)} -> {_show(k, new)}" for k, (old, new) in changed.items())
         log_action(db, admin.email, "SETTINGS_UPDATED", summary[:500])
     db.commit()
     return _payload(db)
@@ -70,3 +78,36 @@ def unlock_user(user_id: int, db: Session = Depends(get_db), admin: User = Depen
     log_action(db, admin.email, "ACCOUNT_UNLOCKED", user.email)
     db.commit()
     return {"id": user.id, "email": user.email, "locked_until": None}
+
+
+# ---------------- summary email (digest) preview ----------------
+
+@router.post("/digest/send")
+def send_digest_preview(db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    """Build the summary now and email it to the admin who clicked (nobody else)."""
+    subject, body = build_digest(db)
+    emailed = smtp_configured()
+    if emailed:
+        send_email(admin.email, subject, body)
+    return {"subject": subject, "body": body, "emailed": emailed, "to": admin.email}
+
+
+# ---------------- Slack / Discord webhook test ----------------
+
+class WebhookTest(BaseModel):
+    url: Optional[str] = None     # test what is typed in the form; falls back to the saved one
+
+
+@router.post("/webhook/test")
+def test_webhook(payload: WebhookTest, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    url = (payload.url if payload.url is not None else cfg.get(db, "webhook_url")).strip()
+    if not url:
+        raise HTTPException(400, "Enter a webhook URL first")
+    try:
+        cfg.check_webhook_url(url)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    ok, error = webhook.post(url, f"APIWatch test message from {admin.email}. Webhook alerts are working.")
+    if not ok:
+        raise HTTPException(502, f"The webhook did not accept the message: {error}")
+    return {"ok": True}

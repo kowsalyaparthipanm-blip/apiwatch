@@ -185,9 +185,10 @@ export default function Dashboard() {
     <div className="flex flex-col gap-6">
       <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">Monitored APIs</h1>
+          <h1 className="text-3xl font-bold tracking-tight">API Management</h1>
           <p className="text-[13px] muted">
-            Click any API card to inspect response-time charts, AI risk insights, and alert rules.
+            Add APIs to monitor. Click a card for response-time charts, AI risk insights and alert rules.
+            Editing, pausing and deleting an API is done by your admin.
           </p>
         </div>
         {quota && quota.quota != null && (

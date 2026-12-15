@@ -54,7 +54,7 @@ class ResetIn(BaseModel):
 
 
 def session_payload(user: User) -> dict:
-    return {"access_token": create_token(user.id), "email": user.email, "role": user.role}
+    return {"access_token": create_token(user.id, user.token_version), "email": user.email, "role": user.role}
 
 
 @router.post("/signup")
@@ -199,6 +199,7 @@ def forgot_password(payload: ForgotIn, db: Session = Depends(get_db)):
 def reset_password(payload: ResetIn, db: Session = Depends(get_db)):
     user = verify_reset_token(payload.token, db)
     user.password_hash = hash_password(payload.new_password)
+    user.token_version = (user.token_version or 0) + 1   # a reset also ends every old session
     _clear_lock(user)
     db.commit()
     return {"detail": "Password updated. You can log in now."}
