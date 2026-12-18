@@ -54,6 +54,26 @@ def check_one(api: MonitoredAPI) -> CheckResult:
     )
 
 
+def run_manual_check(db, api: MonitoredAPI) -> CheckResult:
+    """Checks one API right now (the "Check now" button).
+
+    The result is saved like a scheduled check, so charts and alert rules see it.
+    The scheduler then waits a full interval before checking this API again.
+    """
+    _last_run[api.id] = time.monotonic()
+    result = check_one(api)
+    db.add(result)
+    db.commit()
+    state["last_check"] = datetime.now(timezone.utc)
+    state["checks_since_start"] += 1
+    try:
+        evaluate_rules(db, api)
+    except Exception:
+        db.rollback()
+        logger.exception("Alert evaluation failed for api %s", api.id)
+    return result
+
+
 def run_due_checks():
     """Runs every 5 seconds; checks only APIs whose interval has elapsed."""
     db = SessionLocal()

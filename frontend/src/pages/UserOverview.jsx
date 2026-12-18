@@ -1,165 +1,174 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import {
-  apiFetch, getQuota, getRiskSummary, getAllIncidents, getIncidentStats,
-} from '../lib/api'
-import { getStatus, STATUS, RISK_PILL } from '../lib/apiStatus'
-import { fmtDuration, timeAgo } from '../lib/format'
+import { getQuota, getRiskSummary, getAllIncidents, getIncidentStats } from '../lib/api'
+import { loadApisWithMetrics } from '../lib/userApi'
+import { getStatus, STATUS, RISK_PILL, statusRank, timeAgo, ms } from '../lib/status'
+import { fmtDuration } from '../lib/format'
 
-function Metric({ label, value, note, accent, color }) {
+function StatCard({ label, value, hint, accent, color }) {
   return (
-    <article className={`card card-${accent} flex flex-col gap-1`}>
+    <article className={`card card-${accent} flex flex-col justify-between gap-2`}>
       <span className="text-xs font-medium muted">{label}</span>
       <span className="mono text-2xl font-semibold" style={color ? { color } : undefined}>{value ?? '-'}</span>
-      <span className="text-xs muted">{note}</span>
+      {hint && <span className="text-xs muted">{hint}</span>}
     </article>
   )
 }
 
 export default function UserOverview() {
-  const [apis, setApis] = useState(null)
-  const [metrics, setMetrics] = useState({})
+  const [apis, setApis] = useState([])
   const [risks, setRisks] = useState({})
   const [quota, setQuota] = useState(null)
   const [incidents, setIncidents] = useState([])
   const [stats, setStats] = useState(null)
+  const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
 
+  async function load() {
+    try {
+      const [list, inc, st] = await Promise.all([
+        loadApisWithMetrics(), getAllIncidents(), getIncidentStats(168),
+      ])
+      setApis(list)
+      setIncidents(inc)
+      setStats(st)
+      setError(null)
+    } catch (e) { setError(e.message) }
+    finally { setLoading(false) }
+    // quota and risk are extras: a failure there must not break the page
+    getQuota().then(setQuota).catch(() => {})
+    getRiskSummary().then(setRisks).catch(() => {})
+  }
+
   useEffect(() => {
-    let alive = true
-    async function load() {
-      try {
-        const list = await apiFetch('/apis').then((r) => r.json())
-        if (!alive || !Array.isArray(list)) return
-        const entries = await Promise.all(
-          list.map(async (a) => [a.id, await apiFetch(`/apis/${a.id}/metrics`).then((r) => r.json())]),
-        )
-        if (!alive) return
-        setApis(list)
-        setMetrics(Object.fromEntries(entries))
-        setError(null)
-      } catch (e) { if (alive) setError(e.message) }
-      // the rest are separate calls, so one failing never empties the page
-      getRiskSummary().then((d) => alive && setRisks(d || {})).catch(() => {})
-      getQuota().then((d) => alive && setQuota(d)).catch(() => {})
-      getAllIncidents().then((d) => alive && setIncidents(Array.isArray(d) ? d : [])).catch(() => {})
-      getIncidentStats(168).then((d) => alive && setStats(d)).catch(() => {})
-    }
     load()
     const t = setInterval(load, 15000)
-    return () => { alive = false; clearInterval(t) }
+    return () => clearInterval(t)
   }, [])
 
-  const rows = (apis || []).map((a) => {
-    const m = metrics[a.id]?.['1h']
-    const status = a.is_active ? getStatus(m) : 'paused'
-    return { api: a, m, status, risk: risks[a.id] }
-  }).sort((x, y) => STATUS[x.status].rank - STATUS[y.status].rank)
+  const rows = apis.map((a) => ({
+    ...a,
+    status: a.is_active ? getStatus(a.metrics?.['1h']) : 'paused',
+    risk: risks[a.id],
+  }))
+  const active = rows.filter((r) => r.is_active)
+  const count = (s) => rows.filter((r) => r.status === s).length
+  const attention = rows
+    .filter((r) => r.status === 'down' || r.status === 'degraded' || (r.risk?.ready && r.risk.risk_level !== 'low'))
+    .sort((x, y) => statusRank(x.status) - statusRank(y.status) || (y.risk?.risk_score ?? 0) - (x.risk?.risk_score ?? 0))
 
-  const attention = rows.filter((r) => r.status === 'down' || r.status === 'degraded').length
-  const highRisk = rows.filter((r) => r.risk?.ready && r.risk.risk_level === 'high').length
-  const openNow = stats?.open_now ?? incidents.filter((i) => i.status === 'open').length
+  // 24h uptime across all APIs, weighted by number of checks
+  const checks = active.reduce((n, r) => n + (r.metrics?.['24h']?.total_checks ?? 0), 0)
+  const okChecks = active.reduce((n, r) => {
+    const m = r.metrics?.['24h']
+    return n + (m?.total_checks ? (m.uptime_percent / 100) * m.total_checks : 0)
+  }, 0)
+  const uptime24 = checks ? Math.round((okChecks / checks) * 10000) / 100 : null
+  const openIncidents = incidents.filter((i) => i.status === 'open').length
+  const email = localStorage.getItem('email')
 
   return (
-    <div className="flex flex-col gap-6">
-      <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+    <>
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">Overview</h1>
-          <p className="text-[13px] muted">How your APIs are doing right now.</p>
+          <h1 className="text-2xl font-bold tracking-tight">Overview</h1>
+          <p className="text-[13px] muted">How your APIs are doing right now{email ? `, ${email}` : ''}.</p>
         </div>
         {quota && quota.quota != null && (
           <span className="pill pill-plain text-sm" style={{ padding: '6px 14px' }}>
             APIs used: <b className="mono">{quota.used} / {quota.quota}</b>
-            {quota.used >= quota.quota && (
-              <Link to="/quota" className="underline font-semibold" style={{ color: 'var(--info-fg)' }}>
-                Request more
-              </Link>
-            )}
           </span>
         )}
-      </section>
+      </div>
 
       {error && <p style={{ color: 'var(--err-fg)' }}>Error: {error}</p>}
-      {!apis && !error && <p className="muted">Loading...</p>}
+      {loading && <p className="muted">Loading...</p>}
 
-      {apis && (
+      {!loading && apis.length === 0 && !error ? (
+        <article className="card card-indigo flex flex-col items-start gap-3">
+          <h2 className="font-semibold">Add your first API</h2>
+          <p className="text-sm muted">
+            Nothing is being monitored yet. Add an API and checks start within seconds.
+          </p>
+          <Link to="/apis" className="btn-primary">Add an API</Link>
+        </article>
+      ) : (
         <>
           <section className="grid grid-cols-2 xl:grid-cols-4 gap-4 items-stretch">
-            <Metric label="Monitored APIs" value={apis.length} accent="indigo"
-              note={quota?.quota != null ? `${quota.quota - quota.used} slot(s) left` : 'Add more in API Management'} />
-            <Metric label="Need attention" value={attention} accent="pink"
-              color={attention ? 'var(--err-fg)' : undefined} note="Down or degraded in the last hour" />
-            <Metric label="Open incidents" value={openNow} accent="amber"
-              color={openNow ? 'var(--err-fg)' : undefined} note="Not resolved yet" />
-            <Metric label="High downtime risk" value={highRisk} accent="teal"
-              color={highRisk ? 'var(--err-fg)' : undefined} note="From the AI forecast" />
+            <StatCard label="Healthy APIs" accent="teal"
+              value={`${count('up')} / ${active.length}`}
+              color={active.length && count('up') === active.length ? 'var(--ok-fg)' : undefined}
+              hint={rows.length - active.length > 0 ? `${rows.length - active.length} paused` : null} />
+            <StatCard label="Need attention" accent="amber"
+              value={count('down') + count('degraded')}
+              color={count('down') + count('degraded') > 0 ? 'var(--warn-fg)' : undefined}
+              hint={count('down') > 0 ? `${count('down')} down` : null} />
+            <StatCard label="Open incidents" accent="pink" value={openIncidents}
+              color={openIncidents > 0 ? 'var(--err-fg)' : 'var(--ok-fg)'}
+              hint={stats ? `${stats.total_in_window} in the last 7 days` : null} />
+            <StatCard label="Uptime (24h)" accent="indigo" value={uptime24 == null ? '-' : `${uptime24}%`}
+              hint={stats?.mttr_seconds != null ? `Average fix time ${fmtDuration(stats.mttr_seconds)}` : null} />
           </section>
 
-          <section className="grid grid-cols-1 xl:grid-cols-5 gap-6 items-start">
-            <article className="card card-indigo overflow-hidden xl:col-span-3" style={{ padding: 0 }}>
-              <header className="p-4 flex items-center justify-between gap-2"
-                style={{ borderBottom: '1px solid var(--outline-variant)' }}>
-                <div>
-                  <h2 className="font-semibold">API health</h2>
-                  <p className="text-xs muted">Worst first. Click an API for charts and alert rules.</p>
-                </div>
-                <Link to="/apis" className="text-xs font-medium text-brand-indigo hover:underline">Manage</Link>
+          <section className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">
+            <article className="card card-amber overflow-hidden" style={{ padding: 0 }}>
+              <header className="p-4" style={{ borderBottom: '1px solid var(--outline-variant)' }}>
+                <h2 className="font-semibold">Needs attention</h2>
+                <p className="text-xs muted">Down, degraded or high-risk APIs first</p>
               </header>
-              <div className="overflow-x-auto">
-                <table className="tbl">
-                  <thead><tr><th>API</th><th>Status</th><th>Uptime (1h)</th><th>Avg</th><th>Risk</th></tr></thead>
-                  <tbody>
-                    {rows.length === 0 && (
-                      <tr><td colSpan={5} className="text-sm muted">
-                        No APIs yet. <Link to="/apis" className="underline">Add your first API</Link>.
-                      </td></tr>
-                    )}
-                    {rows.map(({ api, m, status, risk }) => (
-                      <tr key={api.id}>
-                        <td><Link to={`/apis/${api.id}`} className="font-medium text-brand-indigo hover:underline">{api.name}</Link></td>
-                        <td><span className={`pill ${STATUS[status].pill}`}>{STATUS[status].label}</span></td>
-                        <td className="mono text-xs">{m?.uptime_percent != null ? `${m.uptime_percent}%` : '-'}</td>
-                        <td className="mono text-xs">{m?.avg_ms != null ? `${Math.round(m.avg_ms)}ms` : '-'}</td>
-                        <td>
-                          {!api.is_active ? <span className="text-xs muted">-</span>
-                            : !risk?.ready ? <span className="pill pill-paused">Learning</span>
-                            : <span className={`pill ${RISK_PILL[risk.risk_level]}`}>{risk.risk_level} ({risk.risk_score})</span>}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              {attention.length === 0 ? (
+                <p className="p-4 text-sm muted">Everything looks healthy right now. 👍</p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="tbl">
+                    <thead><tr><th>API</th><th>Status</th><th>Risk</th><th>Avg (1h)</th></tr></thead>
+                    <tbody>
+                      {attention.map((r) => (
+                        <tr key={r.id}>
+                          <td><Link to={`/apis/${r.id}`} className="text-brand-indigo hover:underline">{r.name}</Link></td>
+                          <td><span className={`pill ${STATUS[r.status].pill}`}>{STATUS[r.status].label}</span></td>
+                          <td>
+                            {r.risk?.ready
+                              ? <span className={`pill ${RISK_PILL[r.risk.risk_level]}`}>{r.risk.risk_level} ({r.risk.risk_score})</span>
+                              : <span className="pill pill-paused">Learning</span>}
+                          </td>
+                          <td className="mono">{ms(r.metrics?.['1h']?.avg_ms)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </article>
 
-            <article className="card card-pink flex flex-col gap-3 xl:col-span-2" style={{ padding: 24 }}>
-              <header className="flex items-center justify-between gap-2">
+            <article className="card card-pink overflow-hidden" style={{ padding: 0 }}>
+              <header className="flex items-center justify-between p-4" style={{ borderBottom: '1px solid var(--outline-variant)' }}>
                 <h2 className="font-semibold">Recent incidents</h2>
-                <Link to="/incidents" className="text-xs font-medium text-brand-indigo hover:underline">View all</Link>
+                <Link to="/incidents" className="text-xs text-brand-indigo hover:underline">View all</Link>
               </header>
               {incidents.length === 0 ? (
-                <p className="text-sm muted">No incidents. Everything has been quiet.</p>
+                <p className="p-4 text-sm muted">No incidents. All good.</p>
               ) : (
-                <ul className="flex flex-col">
-                  {incidents.slice(0, 5).map((i) => (
-                    <li key={i.id} className="flex flex-col gap-1 py-2" style={{ borderTop: '1px solid var(--outline-variant)' }}>
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-sm font-medium truncate">{i.api_name}</span>
-                        <span className={`pill ${i.status === 'open' ? 'pill-err' : 'pill-ok'}`}>{i.status}</span>
-                      </div>
-                      <span className="text-xs muted truncate">{i.reason}</span>
-                      <span className="text-xs muted">
-                        {timeAgo(i.started_at)}
-                        {i.duration_seconds != null ? `, ${i.status === 'open' ? 'ongoing' : 'lasted'} ${fmtDuration(i.duration_seconds)}` : ''}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
+                <div className="overflow-x-auto">
+                  <table className="tbl">
+                    <thead><tr><th>API</th><th>What happened</th><th>Status</th><th>Started</th></tr></thead>
+                    <tbody>
+                      {incidents.slice(0, 5).map((i) => (
+                        <tr key={i.id}>
+                          <td><Link to={`/apis/${i.api_id}`} className="text-brand-indigo hover:underline">{i.api_name}</Link></td>
+                          <td className="text-xs">{i.reason}</td>
+                          <td><span className={`pill ${i.status === 'open' ? 'pill-err' : 'pill-ok'}`}>{i.status}</span></td>
+                          <td className="text-xs muted whitespace-nowrap">{timeAgo(i.started_at)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               )}
             </article>
           </section>
         </>
       )}
-    </div>
+    </>
   )
 }

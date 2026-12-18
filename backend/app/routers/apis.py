@@ -2,10 +2,13 @@ from typing import List
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+from .. import settings_store as cfg
 from ..audit import log_action
 from ..auth import get_current_user, require_admin
+from ..checker import run_manual_check
 from ..database import get_db
 from ..models import MonitoredAPI, CheckResult, User, AlertRule, Incident
+from ..ratelimit import API_COOLDOWN, USER_LIMIT, reserve_manual_check
 from ..schemas import APICreate, APIUpdate, APIOut
 
 router = APIRouter(prefix="/apis", tags=["apis"])
@@ -59,6 +62,42 @@ def list_apis(db: Session = Depends(get_db), user: User = Depends(get_current_us
 def get_api(api_id: int, db: Session = Depends(get_db),
             user: User = Depends(get_current_user)):
     return get_owned(db, api_id, user)
+
+
+@router.post("/{api_id}/check-now")
+def check_now(api_id: int, db: Session = Depends(get_db),
+              user: User = Depends(get_current_user)):
+    """Runs one check immediately. Owner or admin only; rate limited."""
+    api = get_owned(db, api_id, user)  # 404 for someone else's API
+    if not api.is_active:
+        raise HTTPException(409, "This API is paused, so it can't be checked right now.")
+    if cfg.get(db, "maintenance_enabled"):
+        raise HTTPException(409, "Checks are on hold during platform maintenance.")
+
+    blocked = reserve_manual_check(user.id, api.id, user.role == "admin")
+    if blocked:
+        wait, reason = blocked
+        if reason == "limit":
+            minutes = max(1, round(wait / 60))
+            message = (f"You've used all {USER_LIMIT} manual checks for this hour. "
+                       f"Try again in about {minutes} min.")
+        else:
+            message = f"Please wait {wait}s before checking again."
+        raise HTTPException(
+            429,
+            detail={"message": message, "retry_after": wait},
+            headers={"Retry-After": str(wait)},
+        )
+
+    r = run_manual_check(db, api)
+    return {
+        "time": r.time.isoformat(),
+        "status_code": r.status_code,
+        "response_time_ms": r.response_time_ms,
+        "success": r.success,
+        "error_message": r.error_message,
+        "next_check_in": API_COOLDOWN,
+    }
 
 
 # Edit / pause / delete are admin-only

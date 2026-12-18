@@ -4,7 +4,7 @@ import {
   LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid, ResponsiveContainer,
 } from 'recharts'
 import {
-  apiFetch, getRules, createRule, toggleRule, deleteRule, getIncidents,
+  apiFetch, getRules, createRule, toggleRule, deleteRule, getIncidents, checkNow,
 } from '../lib/api'
 import PerformanceAnalysis from '../components/PerformanceAnalysis'
 import RiskPanel from '../components/RiskPanel'
@@ -37,6 +37,12 @@ export default function ApiDetail() {
   const [history, setHistory] = useState([])
   const [hours, setHours] = useState(1)
   const [tab, setTab] = useState(initialTab)
+  // "Check now" button
+  const [checking, setChecking] = useState(false)
+  const [checkMsg, setCheckMsg] = useState(null) // { kind: 'ok' | 'err' | 'warn', text }
+  const [cooldownUntil, setCooldownUntil] = useState(0)
+  const [now, setNow] = useState(() => Date.now())
+  const [tick, setTick] = useState(0) // bump to reload the history right away
   const backTo = localStorage.getItem('role') === 'admin' ? '/admin' : '/'
 
   // alerts
@@ -65,7 +71,15 @@ export default function ApiDetail() {
     load()
     const t = setInterval(load, 10000)
     return () => { alive = false; clearInterval(t) }
-  }, [id, hours])
+  }, [id, hours, tick])
+
+  // tick the clock once a second while the button is cooling down
+  const cooling = cooldownUntil > now
+  useEffect(() => {
+    if (!cooling) return
+    const t = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(t)
+  }, [cooling])
 
   const loadRules = () =>
     getRules(id).then(setRules).catch((e) => setAlertError(e.message))
@@ -79,6 +93,29 @@ export default function ApiDetail() {
     return () => clearInterval(t)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id])
+
+  async function onCheckNow() {
+    setChecking(true)
+    setCheckMsg(null)
+    try {
+      const r = await checkNow(id)
+      setCheckMsg(r.success
+        ? { kind: 'ok', text: `Up, HTTP ${r.status_code}, ${Math.round(r.response_time_ms)}ms` }
+        : { kind: 'err', text: `Down: ${r.error_message || 'check failed'}` })
+      setCooldownUntil(Date.now() + (r.next_check_in || 10) * 1000)
+      setNow(Date.now())
+      setTick((n) => n + 1)
+      loadIncidents()
+    } catch (e) {
+      setCheckMsg({ kind: 'warn', text: e.message })
+      if (e.retryAfter) {
+        setCooldownUntil(Date.now() + e.retryAfter * 1000)
+        setNow(Date.now())
+      }
+    } finally {
+      setChecking(false)
+    }
+  }
 
   const onAdd = async (e) => {
     e.preventDefault()
@@ -112,6 +149,8 @@ export default function ApiDetail() {
   }))
   const recent = [...history].reverse().slice(0, 15)
   const openIncidents = incidents.filter((i) => i.status === 'open').length
+  const waitSec = Math.max(0, Math.ceil((cooldownUntil - now) / 1000))
+  const checkLabel = checking ? 'Checking...' : waitSec > 0 && waitSec <= 60 ? `Wait ${waitSec}s` : 'Check now'
 
   // header status pill: paused, or based on the latest check
   const last = history[history.length - 1]
@@ -141,6 +180,21 @@ export default function ApiDetail() {
             <p className="mono text-xs muted break-all">
               {api.method} {api.url} · Interval: {api.interval_seconds}s
             </p>
+          )}
+          {api?.is_active && (
+            <div className="flex flex-wrap items-center gap-3 mt-3">
+              <button onClick={onCheckNow} disabled={checking || waitSec > 0} className="btn-sm"
+                style={checking || waitSec > 0 ? { opacity: 0.5, cursor: 'not-allowed' } : undefined}
+                title="Run one check right now">
+                <span className="material-symbols-outlined" style={{ fontSize: 16, verticalAlign: 'middle' }}>refresh</span>
+                {' '}{checkLabel}
+              </button>
+              {checkMsg && (
+                <span className={`pill ${checkMsg.kind === 'ok' ? 'pill-ok' : checkMsg.kind === 'err' ? 'pill-err' : 'pill-warn'}`}>
+                  {checkMsg.text}
+                </span>
+              )}
+            </div>
           )}
         </div>
 

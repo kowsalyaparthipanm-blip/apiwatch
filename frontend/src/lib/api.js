@@ -108,6 +108,26 @@ export const getForecast = (apiId) =>
 
 export const getRiskSummary = () => apiFetch('/risk/summary').then(parse)
 
+// Run one check right now. A 429 carries { message, retry_after } so the button can count down.
+export async function checkNow(apiId) {
+  const res = await apiFetch(`/apis/${apiId}/check-now`, { method: 'POST' })
+  if (res.status === 429) {
+    let message = 'Too many checks. Please try again shortly.'
+    let retryAfter = 10
+    try {
+      const d = await res.json()
+      if (d.detail && typeof d.detail === 'object') {
+        message = d.detail.message || message
+        retryAfter = d.detail.retry_after || retryAfter
+      }
+    } catch { /* keep defaults */ }
+    const err = new Error(message)
+    err.retryAfter = retryAfter
+    throw err
+  }
+  return parse(res)
+}
+
 // ---------- Alerts ----------
 
 export const getRules = (apiId) =>
