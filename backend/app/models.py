@@ -32,6 +32,11 @@ class User(Base):
     last_login_at = Column(DateTime(timezone=True), nullable=True)
     # bumped by "force logout": every token issued before the bump stops working
     token_version = Column(Integer, nullable=False, default=0, server_default="0")
+    # public status page: the page exists only while status_slug is set
+    status_slug = Column(String, unique=True, index=True, nullable=True)
+    status_title = Column(String, nullable=True)
+    # Slack / Discord webhook that receives this user's incident alerts
+    notify_webhook_url = Column(String, nullable=True)
 
 
 class AppSetting(Base):
@@ -54,6 +59,14 @@ class MonitoredAPI(Base):
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime(timezone=True), default=utcnow)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    # advanced check settings (NULL = old behaviour: any 2xx/3xx is up, 10s timeout)
+    expected_status = Column(Integer, nullable=True)
+    keyword = Column(String, nullable=True)          # text the response body must contain
+    timeout_seconds = Column(Integer, nullable=True)
+    # SLA goal in percent (NULL = 99.9)
+    sla_target = Column(Float, nullable=True)
+    # shown on the owner's public status page (opt-in)
+    is_public = Column(Boolean, nullable=False, default=False, server_default="false")
 
 
 class CheckResult(Base):

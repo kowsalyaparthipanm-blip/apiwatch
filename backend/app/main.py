@@ -20,6 +20,8 @@ from .routers import (
     announcements,
     notifications,
     insights,
+    status_page,
+    user_webhook,
 )
 from .checker import start_scheduler, stop_scheduler, scheduler
 from .platform_alert import run_platform_check
@@ -95,6 +97,16 @@ async def lifespan(app: FastAPI):
                 "ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0",
                 "ALTER TABLE incidents ADD COLUMN IF NOT EXISTS escalated_at TIMESTAMPTZ",
                 "ALTER TABLE incidents ADD COLUMN IF NOT EXISTS escalation_count INTEGER NOT NULL DEFAULT 0",
+                # advanced check settings, SLA goal, public status page, user webhook
+                "ALTER TABLE monitored_apis ADD COLUMN IF NOT EXISTS expected_status INTEGER",
+                "ALTER TABLE monitored_apis ADD COLUMN IF NOT EXISTS keyword VARCHAR",
+                "ALTER TABLE monitored_apis ADD COLUMN IF NOT EXISTS timeout_seconds INTEGER",
+                "ALTER TABLE monitored_apis ADD COLUMN IF NOT EXISTS sla_target DOUBLE PRECISION",
+                "ALTER TABLE monitored_apis ADD COLUMN IF NOT EXISTS is_public BOOLEAN NOT NULL DEFAULT FALSE",
+                "ALTER TABLE users ADD COLUMN IF NOT EXISTS status_slug VARCHAR",
+                "ALTER TABLE users ADD COLUMN IF NOT EXISTS status_title VARCHAR",
+                "ALTER TABLE users ADD COLUMN IF NOT EXISTS notify_webhook_url VARCHAR",
+                "CREATE UNIQUE INDEX IF NOT EXISTS ix_users_status_slug ON users (status_slug)",
             ]
 
             for migration in migrations:
@@ -202,6 +214,9 @@ app.include_router(announcements.router)
 app.include_router(announcements.admin_router)
 app.include_router(notifications.router)
 app.include_router(insights.router)
+app.include_router(status_page.router)
+app.include_router(status_page.public_router)
+app.include_router(user_webhook.router)
 
 
 # -----------------------------

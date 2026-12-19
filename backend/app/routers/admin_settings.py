@@ -14,7 +14,7 @@ from ..emailer import configured as smtp_configured
 from ..models import User
 from ..digest import build_digest, admin_emails
 from ..emailer import send_email
-from .. import webhook
+from .. import userwebhook
 from ..platform_alert import status as platform_status
 
 router = APIRouter(prefix="/admin", tags=["admin-settings"])
@@ -107,7 +107,7 @@ def test_webhook(payload: WebhookTest, db: Session = Depends(get_db), admin: Use
         cfg.check_webhook_url(url)
     except ValueError as e:
         raise HTTPException(422, str(e))
-    ok, error = webhook.post(url, f"APIWatch test message from {admin.email}. Webhook alerts are working.")
+    ok, error = userwebhook.post(url, f"APIWatch test message from {admin.email}. Webhook alerts are working.")
     if not ok:
         raise HTTPException(502, f"The webhook did not accept the message: {error}")
     return {"ok": True}

@@ -108,25 +108,60 @@ export const getForecast = (apiId) =>
 
 export const getRiskSummary = () => apiFetch('/risk/summary').then(parse)
 
-// Run one check right now. A 429 carries { message, retry_after } so the button can count down.
-export async function checkNow(apiId) {
-  const res = await apiFetch(`/apis/${apiId}/check-now`, { method: 'POST' })
-  if (res.status === 429) {
-    let message = 'Too many checks. Please try again shortly.'
-    let retryAfter = 10
-    try {
-      const d = await res.json()
-      if (d.detail && typeof d.detail === 'object') {
-        message = d.detail.message || message
-        retryAfter = d.detail.retry_after || retryAfter
-      }
-    } catch { /* keep defaults */ }
-    const err = new Error(message)
-    err.retryAfter = retryAfter
-    throw err
-  }
+// A 429 from the server carries { message, retry_after }. Turn it into an Error with .retryAfter
+// so buttons can show a countdown.
+async function rateLimitError(res) {
+  let message = 'Too many requests. Please try again shortly.'
+  let retryAfter = 10
+  try {
+    const d = await res.json()
+    if (d.detail && typeof d.detail === 'object') {
+      message = d.detail.message || message
+      retryAfter = d.detail.retry_after || retryAfter
+    }
+  } catch { /* keep defaults */ }
+  const err = new Error(message)
+  err.retryAfter = retryAfter
+  return err
+}
+
+async function postLimited(path, body) {
+  const res = await apiFetch(path, body === undefined ? { method: 'POST' } : jsonOpts('POST', body))
+  if (res.status === 429) throw await rateLimitError(res)
   return parse(res)
 }
+
+// Run one check right now (rate limited by the server)
+export const checkNow = (apiId) => postLimited(`/apis/${apiId}/check-now`)
+
+// ---------- SLA, check settings ----------
+export const getSla = (apiId, days = 30) => apiFetch(`/apis/${apiId}/sla?days=${days}`).then(parse)
+export const updateApiOptions = (apiId, patch) =>
+  apiFetch(`/apis/${apiId}/options`, jsonOpts('PATCH', patch)).then(parse)
+// Runs one check with the given settings and saves nothing
+export const testApiOptions = (apiId, candidate) => postLimited(`/apis/${apiId}/options/test`, candidate)
+
+// ---------- public status page ----------
+export const getStatusPage = () => apiFetch('/status-page/me').then(parse)
+export const updateStatusPage = (patch) => apiFetch('/status-page/me', jsonOpts('PUT', patch)).then(parse)
+export const rotateStatusPage = () => apiFetch('/status-page/me/rotate', { method: 'POST' }).then(parse)
+
+// No login: this is what visitors of a shared status link load
+export async function getPublicStatus(slug) {
+  const res = await fetch(`${BASE}/public/status/${encodeURIComponent(slug)}`)
+  if (!res.ok) {
+    const err = new Error(`Error ${res.status}`)
+    err.status = res.status
+    throw err
+  }
+  return res.json()
+}
+
+// ---------- my Slack / Discord webhook ----------
+export const getMyWebhook = () => apiFetch('/me/webhook').then(parse)
+export const setMyWebhook = (url) => apiFetch('/me/webhook', jsonOpts('PUT', { url })).then(parse)
+export const removeMyWebhook = () => apiFetch('/me/webhook', { method: 'DELETE' }).then(parse)
+export const testMyWebhook = () => postLimited('/me/webhook/test')
 
 // ---------- Alerts ----------
 

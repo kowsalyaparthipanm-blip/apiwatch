@@ -20,6 +20,17 @@ class APIUpdate(BaseModel):
     is_active: Optional[bool] = None
 
 
+class APIOptions(BaseModel):
+    """Owner-editable options. Send only the fields you want to change; null clears one."""
+    model_config = {"extra": "forbid"}
+
+    expected_status: Optional[int] = Field(default=None, ge=100, le=599)
+    keyword: Optional[str] = Field(default=None, max_length=200)
+    timeout_seconds: Optional[int] = Field(default=None, ge=1, le=30)
+    sla_target: Optional[float] = Field(default=None, ge=90, lt=100)
+    is_public: Optional[bool] = None
+
+
 class APIOut(BaseModel):
     id: int
     name: str
@@ -29,5 +40,10 @@ class APIOut(BaseModel):
     interval_seconds: int
     is_active: bool
     created_at: datetime
+    expected_status: Optional[int] = None
+    keyword: Optional[str] = None
+    timeout_seconds: Optional[int] = None
+    sla_target: Optional[float] = None
+    is_public: bool = False
 
     model_config = {"from_attributes": True}

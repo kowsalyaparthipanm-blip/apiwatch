@@ -26,18 +26,29 @@ state = {
 }
 
 
-def check_one(api: MonitoredAPI) -> CheckResult:
+DEFAULT_TIMEOUT = 10.0
+
+
+def check_one(api) -> CheckResult:
+    """Runs one check. `api` only needs: id, method, url, headers and (optionally)
+    timeout_seconds, expected_status, keyword. Unset options keep the old behaviour."""
     start = time.perf_counter()
     status_code = None
     success = False
     error = None
+    timeout = float(getattr(api, "timeout_seconds", None) or DEFAULT_TIMEOUT)
+    expected = getattr(api, "expected_status", None)
+    keyword = (getattr(api, "keyword", None) or "").strip()
     try:
-        with httpx.Client(timeout=10.0, follow_redirects=True) as client:
+        with httpx.Client(timeout=timeout, follow_redirects=True) as client:
             resp = client.request(api.method, api.url, headers=api.headers or {})
         status_code = resp.status_code
-        success = 200 <= status_code < 400
+        success = (status_code == expected) if expected else (200 <= status_code < 400)
         if not success:
-            error = f"HTTP {status_code}"
+            error = f"HTTP {status_code}" + (f" (expected {expected})" if expected else "")
+        elif keyword and keyword.lower() not in resp.text.lower():
+            success = False
+            error = f'Keyword not found: "{keyword[:40]}"'
     except httpx.TimeoutException:
         error = "Timeout"
     except httpx.RequestError as e:

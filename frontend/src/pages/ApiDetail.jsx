@@ -7,6 +7,8 @@ import {
   apiFetch, getRules, createRule, toggleRule, deleteRule, getIncidents, checkNow,
 } from '../lib/api'
 import PerformanceAnalysis from '../components/PerformanceAnalysis'
+import SlaPanel from '../components/SlaPanel'
+import ApiOptionsPanel from '../components/ApiOptionsPanel'
 import RiskPanel from '../components/RiskPanel'
 import ForecastPanel from '../components/ForecastPanel'
 import { fmtDuration } from '../lib/format'
@@ -22,6 +24,8 @@ const TABS = [
   { key: 'overview', label: 'Overview' },
   { key: 'insights', label: 'Insights' },
   { key: 'alerts', label: 'Alerts' },
+  { key: 'sla', label: 'SLA' },
+  { key: 'settings', label: 'Settings' },
 ]
 
 const fmt = (d) => (d ? new Date(d).toLocaleString() : '-')
@@ -285,6 +289,12 @@ export default function ApiDetail() {
           <PerformanceAnalysis apiId={id} />
         </>
       )}
+
+      {/* SLA */}
+      {tab === 'sla' && <SlaPanel apiId={id} />}
+
+      {/* SETTINGS */}
+      {tab === 'settings' && api && <ApiOptionsPanel key={api.id} api={api} onSaved={setApi} />}
 
       {/* ALERTS */}
       {tab === 'alerts' && (

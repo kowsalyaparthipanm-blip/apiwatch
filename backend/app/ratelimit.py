@@ -42,3 +42,22 @@ def reserve_manual_check(user_id: int, api_id: int, is_admin: bool) -> Optional[
 
         _api_last[api_id] = now
         return None
+
+
+_buckets: dict = {}   # key -> deque of monotonic times
+
+
+def allow(key: str, limit: int, window: int) -> Optional[int]:
+    """Sliding-window limiter. Returns None when allowed, else seconds until the next slot."""
+    now = time.monotonic()
+    with _lock:
+        if len(_buckets) > 5000:   # forget idle keys so memory stays small
+            for k in [k for k, d in _buckets.items() if not d or now - d[-1] > window]:
+                del _buckets[k]
+        hits = _buckets.setdefault(key, deque())
+        while hits and now - hits[0] > window:
+            hits.popleft()
+        if len(hits) >= limit:
+            return max(1, int(hits[0] + window - now) + 1)
+        hits.append(now)
+        return None
