@@ -7,3 +7,4 @@ apscheduler
 python-dotenv
 PyJWT
 bcrypt
+cryptography

@@ -9,6 +9,9 @@ from . import settings_store as cfg
 from .database import SessionLocal
 from .models import MonitoredAPI, CheckResult, User
 from .alert_engine import evaluate_rules
+from .maint import active_scope, in_maintenance
+from .netguard import BlockedTarget, Unresolvable, ensure_host_allowed
+from .secrets_box import SecretError, get_request
 
 logger = logging.getLogger("apiwatch.checker")
 scheduler = BackgroundScheduler()
@@ -29,9 +32,18 @@ state = {
 DEFAULT_TIMEOUT = 10.0
 
 
+def _guard_request(request):
+    """Runs for the first request and for every redirect: private addresses are refused."""
+    try:
+        ensure_host_allowed(request.url.host, request.url.port)
+    except Unresolvable:
+        pass        # let the HTTP client report the DNS failure in its usual words
+
+
 def check_one(api) -> CheckResult:
-    """Runs one check. `api` only needs: id, method, url, headers and (optionally)
-    timeout_seconds, expected_status, keyword. Unset options keep the old behaviour."""
+    """Runs one check. `api` only needs: id, method, url and headers (optionally also
+    timeout_seconds, expected_status, keyword, request_enc or request_body).
+    Unset options keep the old behaviour."""
     start = time.perf_counter()
     status_code = None
     success = False
@@ -40,8 +52,17 @@ def check_one(api) -> CheckResult:
     expected = getattr(api, "expected_status", None)
     keyword = (getattr(api, "keyword", None) or "").strip()
     try:
-        with httpx.Client(timeout=timeout, follow_redirects=True) as client:
-            resp = client.request(api.method, api.url, headers=api.headers or {})
+        headers, body = get_request(api)
+        headers = dict(headers)
+        method = (api.method or "GET").upper()
+        kwargs = {}
+        if body and method in ("POST", "PUT", "PATCH", "DELETE"):
+            kwargs["content"] = body.encode("utf-8")
+            if not any(k.lower() == "content-type" for k in headers):
+                headers["Content-Type"] = "application/json" if body.lstrip().startswith(("{", "[")) else "text/plain"
+        with httpx.Client(timeout=timeout, follow_redirects=True,
+                          event_hooks={"request": [_guard_request]}) as client:
+            resp = client.request(method, api.url, headers=headers, **kwargs)
         status_code = resp.status_code
         success = (status_code == expected) if expected else (200 <= status_code < 400)
         if not success:
@@ -49,6 +70,10 @@ def check_one(api) -> CheckResult:
         elif keyword and keyword.lower() not in resp.text.lower():
             success = False
             error = f'Keyword not found: "{keyword[:40]}"'
+    except BlockedTarget as e:
+        error = f"Blocked: {e}"
+    except SecretError:
+        error = "Saved request settings could not be read. Save the headers again."
     except httpx.TimeoutException:
         error = "Timeout"
     except httpx.RequestError as e:
@@ -100,9 +125,12 @@ def run_due_checks():
                         or_(User.id.is_(None), User.is_active.is_(True)))
                 .all())
         now = time.monotonic()
+        scope = active_scope(db)     # planned maintenance: no checks, so no incidents or alerts
         for api in apis:
             last = _last_run.get(api.id, 0)
             if now - last < api.interval_seconds:
+                continue
+            if in_maintenance(api, scope):
                 continue
             _last_run[api.id] = now
             try:

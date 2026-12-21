@@ -2,6 +2,7 @@ import { Link, NavLink, useNavigate } from 'react-router-dom'
 import { clearSession, getRole } from '../lib/api'
 import ThemeToggle from './ThemeToggle'
 import NotificationBell from './NotificationBell'
+import UserBell from './UserBell'
 
 const linkCls = ({ isActive }) =>
   `text-sm font-semibold text-white underline-offset-4 ${
@@ -38,7 +39,7 @@ export default function Navbar() {
         </div>
 
         <div className="flex items-center gap-2">
-          {isAdmin && <NotificationBell />}
+          {isAdmin ? <NotificationBell /> : <UserBell />}
           <ThemeToggle />
           <span className="hidden md:inline text-[13px]">{email}</span>
           {role && (

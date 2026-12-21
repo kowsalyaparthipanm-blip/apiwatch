@@ -8,6 +8,7 @@ import {
 } from '../lib/api'
 import PerformanceAnalysis from '../components/PerformanceAnalysis'
 import SlaPanel from '../components/SlaPanel'
+import { sslInfo } from '../lib/ssl'
 import ApiOptionsPanel from '../components/ApiOptionsPanel'
 import RiskPanel from '../components/RiskPanel'
 import ForecastPanel from '../components/ForecastPanel'
@@ -154,6 +155,7 @@ export default function ApiDetail() {
   const recent = [...history].reverse().slice(0, 15)
   const openIncidents = incidents.filter((i) => i.status === 'open').length
   const waitSec = Math.max(0, Math.ceil((cooldownUntil - now) / 1000))
+  const ssl = sslInfo(api)
   const checkLabel = checking ? 'Checking...' : waitSec > 0 && waitSec <= 60 ? `Wait ${waitSec}s` : 'Check now'
 
   // header status pill: paused, or based on the latest check
@@ -185,14 +187,17 @@ export default function ApiDetail() {
               {api.method} {api.url} · Interval: {api.interval_seconds}s
             </p>
           )}
-          {api?.is_active && (
+          {api && (
             <div className="flex flex-wrap items-center gap-3 mt-3">
+              {api.is_active && (
               <button onClick={onCheckNow} disabled={checking || waitSec > 0} className="btn-sm"
                 style={checking || waitSec > 0 ? { opacity: 0.5, cursor: 'not-allowed' } : undefined}
                 title="Run one check right now">
                 <span className="material-symbols-outlined" style={{ fontSize: 16, verticalAlign: 'middle' }}>refresh</span>
                 {' '}{checkLabel}
               </button>
+              )}
+              {ssl && <span className={`pill ${ssl.pill}`} title={ssl.title}>{ssl.label}</span>}
               {checkMsg && (
                 <span className={`pill ${checkMsg.kind === 'ok' ? 'pill-ok' : checkMsg.kind === 'err' ? 'pill-err' : 'pill-warn'}`}>
                   {checkMsg.text}

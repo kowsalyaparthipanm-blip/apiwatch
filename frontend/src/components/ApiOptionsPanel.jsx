@@ -1,7 +1,10 @@
 import { useState } from 'react'
-import { updateApiOptions, testApiOptions } from '../lib/api'
+import HeaderRows from './HeaderRows'
+import { updateApiOptions, testApiOptions, checkSsl, getApiOne, prettyError } from '../lib/api'
+import { sslInfo } from '../lib/ssl'
 
 const TARGETS = [99, 99.5, 99.9, 99.95, 99.99]
+const METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE']
 
 const fromApi = (a) => ({
   sla_target: String(a.sla_target ?? 99.9),
@@ -10,8 +13,8 @@ const fromApi = (a) => ({
   timeout_seconds: a.timeout_seconds ?? '',
 })
 
-// Returns { ok, error, payload }. Blank fields clear the option (back to the default).
-function toPayload(f) {
+// Check settings. Blank fields clear the option (back to the default).
+function checkPayload(f) {
   const status = String(f.expected_status).trim()
   const timeout = String(f.timeout_seconds).trim()
   if (status !== '' && !(Number.isInteger(+status) && +status >= 100 && +status <= 599)) {
@@ -23,7 +26,6 @@ function toPayload(f) {
   if (f.keyword.length > 200) return { error: 'Keyword must be at most 200 characters.' }
   return {
     payload: {
-      sla_target: Number(f.sla_target),
       expected_status: status === '' ? null : Number(status),
       keyword: f.keyword.trim() || null,
       timeout_seconds: timeout === '' ? null : Number(timeout),
@@ -31,31 +33,64 @@ function toPayload(f) {
   }
 }
 
+// Request settings. Only what changed is sent, so secret values never travel back and forth.
+function requestPayload(api, r) {
+  const p = {}
+  if (r.method !== api.method) p.method = r.method
+  if (r.bodyMode === 'set') p.request_body = r.bodyText
+  if (r.bodyMode === 'clear') p.request_body = null
+  const set = {}
+  for (const row of r.rows) {
+    const n = row.name.trim()
+    if (!n && !row.value.trim()) continue
+    if (!n) return { error: 'Every header needs a name.' }
+    set[n] = row.value
+  }
+  if (Object.keys(set).length) p.headers_set = set
+  if (r.removed.length) p.headers_remove = r.removed
+  return { payload: p }
+}
+
 export default function ApiOptionsPanel({ api, onSaved }) {
   const [form, setForm] = useState(() => fromApi(api))
+  const [req, setReq] = useState({ method: api.method, bodyMode: 'keep', bodyText: '', rows: [], removed: [] })
+  const [sslOn, setSslOn] = useState(api.ssl_monitor !== false)
   const [msg, setMsg] = useState(null)        // { kind: 'ok' | 'err' | 'warn', text }
   const [testMsg, setTestMsg] = useState(null)
+  const [sslMsg, setSslMsg] = useState(null)
   const [busy, setBusy] = useState(false)
   const [testing, setTesting] = useState(false)
+  const [sslBusy, setSslBusy] = useState(false)
 
   const targets = TARGETS.includes(Number(form.sla_target))
     ? TARGETS
     : [...TARGETS, Number(form.sla_target)].sort((a, b) => a - b)
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value })
+  const noBody = ['GET', 'HEAD'].includes(req.method)
+  const isHttps = /^https:\/\//i.test(api.url || '')
+  const ssl = sslInfo(api)
+  const color = (k) => (k === 'ok' ? 'var(--ok-fg)' : k === 'warn' ? 'var(--warn-fg)' : 'var(--err-fg)')
+
+  function build() {
+    const c = checkPayload(form)
+    if (c.error) return { error: c.error }
+    const r = requestPayload(api, req)
+    if (r.error) return { error: r.error }
+    return { check: c.payload, request: r.payload }
+  }
 
   async function onTest() {
     setTestMsg(null)
-    const { payload, error } = toPayload(form)
-    if (error) return setTestMsg({ kind: 'err', text: error })
+    const b = build()
+    if (b.error) return setTestMsg({ kind: 'err', text: b.error })
     setTesting(true)
     try {
-      const { expected_status, keyword, timeout_seconds } = payload
-      const r = await testApiOptions(api.id, { expected_status, keyword, timeout_seconds })
+      const r = await testApiOptions(api.id, { ...b.check, ...b.request })
       setTestMsg(r.success
         ? { kind: 'ok', text: `Would be Up (HTTP ${r.status_code}, ${Math.round(r.response_time_ms)}ms)` }
         : { kind: 'err', text: `Would be marked Down: ${r.error_message || 'check failed'}` })
     } catch (e) {
-      setTestMsg({ kind: 'warn', text: e.message })
+      setTestMsg({ kind: e.retryAfter ? 'warn' : 'err', text: prettyError(e) })
     } finally {
       setTesting(false)
     }
@@ -64,25 +99,114 @@ export default function ApiOptionsPanel({ api, onSaved }) {
   async function onSave(e) {
     e.preventDefault()
     setMsg(null)
-    const { payload, error } = toPayload(form)
-    if (error) return setMsg({ kind: 'err', text: error })
+    const b = build()
+    if (b.error) return setMsg({ kind: 'err', text: b.error })
     setBusy(true)
     try {
-      const updated = await updateApiOptions(api.id, payload)
+      const updated = await updateApiOptions(api.id, {
+        ...b.check, ...b.request, sla_target: Number(form.sla_target), ssl_monitor: sslOn,
+      })
       onSaved?.(updated)
+      setReq({ method: updated.method, bodyMode: 'keep', bodyText: '', rows: [], removed: [] })
       setMsg({ kind: 'ok', text: 'Saved. New checks use these settings.' })
     } catch (err) {
-      setMsg({ kind: 'err', text: err.message })
+      setMsg({ kind: 'err', text: prettyError(err) })
     } finally {
       setBusy(false)
     }
   }
 
-  const color = (k) => (k === 'ok' ? 'var(--ok-fg)' : k === 'warn' ? 'var(--warn-fg)' : 'var(--err-fg)')
+  async function onSslNow() {
+    setSslMsg(null)
+    setSslBusy(true)
+    try {
+      const r = await checkSsl(api.id)
+      onSaved?.(await getApiOne(api.id))
+      setSslMsg(r.error
+        ? { kind: 'err', text: r.error }
+        : { kind: 'ok', text: `Certificate expires on ${new Date(r.expires_at).toLocaleDateString()} (${r.days_left} days).` })
+    } catch (e) {
+      setSslMsg({ kind: e.retryAfter ? 'warn' : 'err', text: prettyError(e) })
+    } finally {
+      setSslBusy(false)
+    }
+  }
+
+  const keptNames = (api.header_names || []).filter((n) => !req.removed.includes(n))
 
   return (
     <form onSubmit={onSave} className="flex flex-col gap-6">
       <article className="card card-indigo flex flex-col gap-4" style={{ padding: 24 }}>
+        <header>
+          <h2 className="font-semibold">Request</h2>
+          <p className="text-xs muted">
+            What we send when we check this API. Header values and the body are stored encrypted and are
+            never shown again, only the header names are.
+          </p>
+        </header>
+
+        <label className="flex flex-col gap-1" style={{ maxWidth: 200 }}>
+          <span className="label">Method</span>
+          <select className="field" value={req.method} onChange={(e) => setReq({ ...req, method: e.target.value })}>
+            {METHODS.map((m) => <option key={m}>{m}</option>)}
+          </select>
+        </label>
+
+        <div className="flex flex-col gap-2">
+          <span className="label">Headers</span>
+          {keptNames.length === 0 && req.removed.length === 0 && <p className="text-xs muted">No headers saved.</p>}
+          <div className="flex flex-wrap gap-2">
+            {keptNames.map((n) => (
+              <span key={n} className="pill pill-plain mono" style={{ gap: 8 }}>
+                {n}
+                <button type="button" className="underline" aria-label={`Remove header ${n}`}
+                  onClick={() => setReq({ ...req, removed: [...req.removed, n] })}>remove</button>
+              </span>
+            ))}
+            {req.removed.map((n) => (
+              <span key={n} className="pill pill-paused mono" style={{ gap: 8, textDecoration: 'line-through' }}>
+                {n}
+                <button type="button" className="underline" style={{ textDecoration: 'none' }}
+                  onClick={() => setReq({ ...req, removed: req.removed.filter((x) => x !== n) })}>undo</button>
+              </span>
+            ))}
+          </div>
+          <span className="text-xs muted">Add a header below. Using a name that is already saved replaces its value.</span>
+          <HeaderRows rows={req.rows} onChange={(rows) => setReq({ ...req, rows })} />
+        </div>
+
+        <div className="flex flex-col gap-2">
+          <span className="label">Request body</span>
+          {noBody ? (
+            <p className="text-xs muted">
+              GET and HEAD requests have no body.{api.has_body ? ' The saved body is removed when you save.' : ''}
+            </p>
+          ) : (
+            <>
+              {api.has_body && req.bodyMode === 'keep' && (
+                <div className="flex items-center gap-3">
+                  <span className="text-sm">A body is saved (hidden).</span>
+                  <button type="button" className="btn-sm" onClick={() => setReq({ ...req, bodyMode: 'set' })}>Replace</button>
+                  <button type="button" className="btn-sm btn-sm-danger" onClick={() => setReq({ ...req, bodyMode: 'clear' })}>Remove</button>
+                </div>
+              )}
+              {api.has_body && req.bodyMode === 'clear' && (
+                <div className="flex items-center gap-3">
+                  <span className="text-sm" style={{ color: 'var(--warn-fg)' }}>The saved body will be removed.</span>
+                  <button type="button" className="btn-sm" onClick={() => setReq({ ...req, bodyMode: 'keep' })}>Undo</button>
+                </div>
+              )}
+              {(!api.has_body || req.bodyMode === 'set') && (
+                <textarea className="field mono" rows={4} maxLength={10000} placeholder='{"ping": true}'
+                  value={req.bodyText}
+                  onChange={(e) => setReq({ ...req, bodyMode: 'set', bodyText: e.target.value })} />
+              )}
+            </>
+          )}
+        </div>
+      </article>
+
+      <article className="card card-teal flex flex-col gap-4" style={{ padding: 24 }}>
         <header>
           <h2 className="font-semibold">How a check is judged</h2>
           <p className="text-xs muted">
@@ -115,7 +239,7 @@ export default function ApiOptionsPanel({ api, onSaved }) {
           <span className="material-symbols-outlined" style={{ fontSize: 20 }}>info</span>
           <p className="text-sm">
             Stricter rules can turn an API that looks Up today into Down. Press <b>Test these settings</b> first:
-            it runs one check with the values above and saves nothing.
+            it runs one check with everything on this page and saves nothing.
           </p>
         </div>
 
@@ -127,7 +251,34 @@ export default function ApiOptionsPanel({ api, onSaved }) {
         </div>
       </article>
 
-      <article className="card card-teal flex flex-col gap-4" style={{ padding: 24 }}>
+      <article className="card card-pink flex flex-col gap-4" style={{ padding: 24 }}>
+        <header>
+          <h2 className="font-semibold">SSL certificate</h2>
+          <p className="text-xs muted">
+            We warn you 14, 7, 3 and 1 days before the HTTPS certificate expires, and when it has expired.
+          </p>
+        </header>
+        {isHttps ? (
+          <>
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={sslOn} onChange={(e) => setSslOn(e.target.checked)} />
+              <span className="text-sm">Watch the certificate of this API</span>
+            </label>
+            <div className="flex flex-wrap items-center gap-3">
+              {ssl && <span className={`pill ${ssl.pill}`} title={ssl.title}>{ssl.label}</span>}
+              {!ssl && <span className="text-sm muted">{api.ssl_error || 'Not read yet. It happens within a few minutes.'}</span>}
+              <button type="button" className="btn-sm" disabled={sslBusy} onClick={onSslNow}>
+                {sslBusy ? 'Checking...' : 'Check certificate now'}
+              </button>
+              {sslMsg && <span className="text-sm" style={{ color: color(sslMsg.kind) }}>{sslMsg.text}</span>}
+            </div>
+          </>
+        ) : (
+          <p className="text-sm muted">This API uses plain HTTP, so there is no certificate to watch.</p>
+        )}
+      </article>
+
+      <article className="card card-amber flex flex-col gap-4" style={{ padding: 24 }}>
         <header>
           <h2 className="font-semibold">SLA goal</h2>
           <p className="text-xs muted">The uptime you promise. Used by the SLA tab to track your error budget.</p>

@@ -20,7 +20,8 @@ from sqlalchemy.orm import Session
 from ..audit import log_action
 from ..auth import get_current_user
 from ..database import get_db
-from ..models import Incident, MonitoredAPI, User
+from ..maint import active_scope, in_maintenance
+from ..models import Incident, MaintenanceWindow, MonitoredAPI, User
 from ..ratelimit import allow
 
 router = APIRouter(prefix="/status-page", tags=["status-page"])
@@ -58,6 +59,10 @@ def _iso(dt):
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=timezone.utc)
     return dt.isoformat()
+
+
+def _aw(dt):
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
 def _new_slug(db: Session) -> str:
@@ -139,6 +144,8 @@ def _build(db: Session, user: User) -> dict:
     daily: dict = {}
     hour: dict = {}
     incidents = []
+    upcoming = []
+    scope = active_scope(db)
     if ids:
         for r in db.execute(DAILY, {"ids": ids}).all():
             daily.setdefault(r.api_id, {})[r.day] = (r.total, r.ok)
@@ -155,6 +162,23 @@ def _build(db: Session, user: User) -> dict:
                 "ongoing": i.status == "open",
             })
 
+    if ids:
+        now = datetime.now(timezone.utc)
+        names = {a.id: a.name for a in apis}
+        for w in (db.query(MaintenanceWindow)
+                  .filter(MaintenanceWindow.user_id == user.id,
+                          MaintenanceWindow.ends_at > now,
+                          MaintenanceWindow.starts_at < now + timedelta(days=14))
+                  .order_by(MaintenanceWindow.starts_at).limit(10).all()):
+            if w.api_id is not None and w.api_id not in names:
+                continue                                  # that API is not on the public page
+            upcoming.append({
+                "services": [names[w.api_id]] if w.api_id is not None else list(names.values()),
+                "starts_at": _iso(w.starts_at),
+                "ends_at": _iso(w.ends_at),
+                "active": _aw(w.starts_at) <= now < _aw(w.ends_at),
+            })
+
     services = []
     for a in apis:
         d = daily.get(a.id, {})
@@ -163,6 +187,8 @@ def _build(db: Session, user: User) -> dict:
         h_total, h_ok = hour.get(a.id, (0, 0))
         if not a.is_active:
             status = "paused"
+        elif in_maintenance(a, scope):
+            status = "maintenance"
         elif h_total == 0:
             status = "unknown"
         else:
@@ -180,7 +206,9 @@ def _build(db: Session, user: User) -> dict:
         })
 
     live = [s["status"] for s in services if s["status"] in ("operational", "degraded", "down")]
-    if not live:
+    if not live and any(s["status"] == "maintenance" for s in services):
+        overall = "maintenance"
+    elif not live:
         overall = "no_data"
     elif all(s == "down" for s in live):
         overall = "major_outage"
@@ -197,6 +225,7 @@ def _build(db: Session, user: User) -> dict:
         "updated_at": datetime.now(timezone.utc).isoformat(),
         "services": services,
         "incidents": incidents,
+        "maintenance": upcoming,
     }
 
 

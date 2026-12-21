@@ -1,14 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import AddApiForm from '../components/AddApiForm'
+import { sslInfo } from '../lib/ssl'
 import { apiFetch, getRiskSummary, getQuota } from '../lib/api'
 
 const ACCENTS = ['indigo', 'pink', 'teal', 'amber']
-const INTERVALS = [
-  { value: 30, label: '30s' },
-  { value: 60, label: '1m' },
-  { value: 300, label: '5m' },
-]
-
 function getStatus(m) {
   if (!m || !m.total_checks) return 'nodata'
   if (m.uptime_percent < 90) return 'down'
@@ -45,74 +41,11 @@ function RiskBadge({ risk }) {
   )
 }
 
-function AddApiForm({ onAdded }) {
-  const [name, setName] = useState('')
-  const [url, setUrl] = useState('')
-  const [interval, setIntervalSec] = useState(30)
-  const [err, setErr] = useState(null)
-  const [busy, setBusy] = useState(false)
-
-  async function submit(e) {
-    e.preventDefault()
-    setErr(null)
-    setBusy(true)
-    try {
-      const res = await apiFetch('/apis', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, url, method: 'GET', interval_seconds: Number(interval) }),
-      })
-      if (!res.ok) {
-        let msg = 'Invalid input: URL must start with http:// or https://'
-        try {
-          const d = await res.json()
-          if (typeof d.detail === 'string') msg = d.detail // e.g. quota reached
-        } catch {
-          // keep default message
-        }
-        throw new Error(msg)
-      }
-      setName('')
-      setUrl('')
-      onAdded()
-    } catch (e) {
-      setErr(e.message)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <section className="card card-indigo">
-      <form onSubmit={submit} className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
-        <label className="md:col-span-3 flex flex-col gap-1">
-          <span className="label">Name</span>
-          <input required value={name} onChange={(e) => setName(e.target.value)}
-            className="field" placeholder="e.g. Checkout API" />
-        </label>
-        <label className="md:col-span-5 flex flex-col gap-1">
-          <span className="label">URL</span>
-          <input required type="url" value={url} onChange={(e) => setUrl(e.target.value)}
-            className="field mono" placeholder="https://api.example.com/health" />
-        </label>
-        <label className="md:col-span-2 flex flex-col gap-1">
-          <span className="label">Interval</span>
-          <select value={interval} onChange={(e) => setIntervalSec(e.target.value)} className="field">
-            {INTERVALS.map((i) => <option key={i.value} value={i.value}>{i.label}</option>)}
-          </select>
-        </label>
-        <div className="md:col-span-2">
-          <button disabled={busy} className="btn-primary w-full">{busy ? 'Adding...' : 'Add API'}</button>
-        </div>
-        {err && <p className="md:col-span-12 text-sm" style={{ color: 'var(--err-fg)' }}>{err}</p>}
-      </form>
-    </section>
-  )
-}
-
 // Read-only card: editing, pausing and deleting are admin-only
 function ApiCard({ api, metrics, risk, accent }) {
   const m = metrics?.['1h']
+  const ssl = sslInfo(api)
+  const showSsl = ssl && (ssl.days == null || ssl.days <= 30)
   const status = api.is_active ? getStatus(m) : 'paused'
   const s = STATUS[status]
 
@@ -127,7 +60,10 @@ function ApiCard({ api, metrics, risk, accent }) {
           <span className={`pill ${s.pill}`}>{s.label}</span>
         </div>
         <p className="mono text-xs muted break-all">{api.url}</p>
-        <div>{api.is_active && <RiskBadge risk={risk} />}</div>
+        <div className="flex flex-wrap gap-2">
+          {api.is_active && <RiskBadge risk={risk} />}
+          {showSsl && <span className={`pill ${ssl.pill}`} title={ssl.title}>{ssl.label}</span>}
+        </div>
       </div>
       <div className="grid grid-cols-4 gap-2 pt-3" style={{ borderTop: '1px solid var(--outline-variant)' }}>
         <Stat label="Uptime" value={m?.uptime_percent != null ? `${m.uptime_percent}%` : null} />

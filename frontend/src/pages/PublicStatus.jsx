@@ -9,6 +9,7 @@ const OVERALL = {
   partial_outage: { label: 'Partial outage', pill: 'pill-err' },
   major_outage: { label: 'Major outage', pill: 'pill-err' },
   no_data: { label: 'No data yet', pill: 'pill-paused' },
+  maintenance: { label: 'Scheduled maintenance', pill: 'pill-info' },
 }
 
 const SERVICE = {
@@ -16,6 +17,7 @@ const SERVICE = {
   degraded: { label: 'Degraded', pill: 'pill-warn' },
   down: { label: 'Down', pill: 'pill-err' },
   paused: { label: 'Paused', pill: 'pill-paused' },
+  maintenance: { label: 'Maintenance', pill: 'pill-info' },
   unknown: { label: 'No recent data', pill: 'pill-paused' },
 }
 
@@ -120,6 +122,23 @@ export default function PublicStatus() {
               </article>
             )
           })}
+        </section>
+      )}
+
+      {data.maintenance?.length > 0 && (
+        <section className="card card-amber flex flex-col gap-3" style={{ padding: 20 }}>
+          <h2 className="font-semibold">Scheduled maintenance</h2>
+          <ul className="flex flex-col gap-2">
+            {data.maintenance.map((m, k) => (
+              <li key={k} className="inset flex flex-wrap items-center justify-between gap-2" style={{ padding: 12 }}>
+                <div>
+                  <p className="text-sm font-medium">{m.services.join(', ')}</p>
+                  <p className="text-xs muted">{when(m.starts_at)} to {when(m.ends_at)}</p>
+                </div>
+                <span className={`pill ${m.active ? 'pill-info' : 'pill-warn'}`}>{m.active ? 'In progress' : 'Planned'}</span>
+              </li>
+            ))}
+          </ul>
         </section>
       )}
 

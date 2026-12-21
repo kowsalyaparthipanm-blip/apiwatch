@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from ..notify import add_notification
 from ..audit import log_action
 from ..auth import get_current_user, require_admin
 from ..database import get_db
@@ -121,6 +122,8 @@ def approve(req_id: int, payload: Decision, db: Session = Depends(get_db),
     req.resolved_at = datetime.now(timezone.utc)
     req.resolved_by = admin.email
     log_action(db, admin.email, "QUOTA_REQUEST_APPROVED", f"{user.email} ({old} -> {user.api_quota})")
+    add_notification(db, user.id, "quota", "Quota request approved",
+                     f"You can now add up to {user.api_quota} APIs.", "/apis")
     db.commit()
     return _out(req)
 
@@ -135,5 +138,8 @@ def reject(req_id: int, payload: Decision, db: Session = Depends(get_db),
     req.resolved_at = datetime.now(timezone.utc)
     req.resolved_by = admin.email
     log_action(db, admin.email, "QUOTA_REQUEST_REJECTED", user.email if user else str(req.user_id))
+    if user:
+        add_notification(db, user.id, "quota", "Quota request declined",
+                         req.admin_note or "Your request was not approved.", "/quota")
     db.commit()
     return _out(req)

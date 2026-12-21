@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { updateEmail, changePassword, getRole, getQuota } from '../lib/api'
 import WebhookCard from '../components/WebhookCard'
+import EmailPrefsCard from '../components/EmailPrefsCard'
 
 function Msg({ m }) {
   if (!m) return null
@@ -125,6 +126,8 @@ export default function Profile() {
       </section>
 
       <WebhookCard />
+
+      <EmailPrefsCard />
     </div>
   )
 }

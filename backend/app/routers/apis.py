@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 from types import SimpleNamespace
+from urllib.parse import urlparse
 from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -10,14 +11,59 @@ from .. import settings_store as cfg
 from ..audit import log_action
 from ..auth import get_current_user, require_admin
 from ..checker import check_one, run_manual_check
+from ..maint import active_until
+from ..netguard import BlockedTarget, Unresolvable, ensure_host_allowed
+from ..secrets_box import SecretError, get_request, set_request
+from ..ssl_monitor import check_api_ssl
 from ..database import get_db
 from ..models import MonitoredAPI, CheckResult, User, AlertRule, Incident
 from ..ratelimit import API_COOLDOWN, USER_LIMIT, allow, reserve_manual_check
-from ..schemas import APICreate, APIUpdate, APIOut, APIOptions
+from ..schemas import APICreate, APIUpdate, APIOut, APIOptions, MAX_HEADERS
 
 router = APIRouter(prefix="/apis", tags=["apis"])
 
 DEFAULT_SLA = 99.9
+NO_BODY_METHODS = ("GET", "HEAD")
+
+
+def _guard_url(url: str, user: User):
+    """Refuses addresses that point into private or internal networks."""
+    p = urlparse(url)
+    try:
+        ensure_host_allowed(p.hostname, p.port)
+    except Unresolvable:
+        return                      # the host may simply not be online yet
+    except BlockedTarget as e:
+        hint = (" (admin: set ALLOW_PRIVATE_TARGETS=true in .env for local development)"
+                if user.role == "admin" else "")
+        raise HTTPException(400, f"This address is not allowed: {e}{hint}")
+
+
+def _merged_request(api, data: dict):
+    """Applies header, body and method changes on top of what is saved.
+    Returns (method, headers, body). Secret values stay on the server."""
+    try:
+        headers, body = get_request(api)
+    except SecretError:
+        headers, body = {}, None    # unreadable data is replaced, not kept
+    headers = dict(headers)
+    for name in data.get("headers_remove") or []:
+        for k in [k for k in headers if k.lower() == name.lower()]:
+            del headers[k]
+    for name, value in (data.get("headers_set") or {}).items():
+        for k in [k for k in headers if k.lower() == name.lower()]:
+            del headers[k]
+        headers[name] = value
+    if len(headers) > MAX_HEADERS:
+        raise HTTPException(400, f"At most {MAX_HEADERS} headers are allowed")
+    if "request_body" in data:
+        body = data["request_body"]
+        if body is not None and not body.strip():
+            body = None
+    method = data.get("method") or api.method
+    if method in NO_BODY_METHODS:
+        body = None
+    return method, headers, body
 
 SLA_DAILY = text("""
     SELECT date_trunc('day', time AT TIME ZONE 'UTC') AS day,
@@ -50,14 +96,18 @@ def create_api(payload: APICreate, db: Session = Depends(get_db),
             raise HTTPException(
                 403, f"API limit reached ({user.api_quota}). Contact the admin to raise it."
             )
+    if payload.request_body and payload.method in NO_BODY_METHODS:
+        raise HTTPException(400, "A request body needs the POST, PUT, PATCH or DELETE method")
+    _guard_url(str(payload.url), user)
     api = MonitoredAPI(
         name=payload.name,
         url=str(payload.url),
-        method=payload.method.upper(),
-        headers=payload.headers,
+        method=payload.method,
+        headers={},
         interval_seconds=payload.interval_seconds,
         user_id=user.id,
     )
+    set_request(api, payload.headers, payload.request_body)
     db.add(api)
     log_action(db, user.email, "API_ENDPOINT_CREATED", payload.name)
     db.commit()
@@ -93,6 +143,9 @@ def check_now(api_id: int, db: Session = Depends(get_db),
         raise HTTPException(409, "This API is paused, so it can't be checked right now.")
     if cfg.get(db, "maintenance_enabled"):
         raise HTTPException(409, "Checks are on hold during platform maintenance.")
+    until = active_until(db, api)
+    if until:
+        raise HTTPException(409, f"This API is in a maintenance window until {until:%Y-%m-%d %H:%M} UTC.")
 
     blocked = reserve_manual_check(user.id, api.id, user.role == "admin")
     if blocked:
@@ -180,8 +233,17 @@ def update_options(api_id: int, payload: APIOptions, db: Session = Depends(get_d
         raise HTTPException(400, "Nothing to change")
     if "keyword" in data:
         data["keyword"] = (data["keyword"] or "").strip() or None
-    if data.get("is_public", True) is None:
-        data.pop("is_public")
+    for key in ("is_public", "ssl_monitor"):      # these two cannot be null
+        if key in data and data[key] is None:
+            data.pop(key)
+    if any(k in data for k in ("method", "request_body", "headers_set", "headers_remove")):
+        method, headers, body = _merged_request(api, data)
+        api.method = method
+        set_request(api, headers, body)
+    if data.get("ssl_monitor") is True and not api.ssl_monitor:
+        api.ssl_checked_at = None                  # read the certificate again soon
+    for key in ("method", "request_body", "headers_set", "headers_remove"):
+        data.pop(key, None)
     for key, value in data.items():
         setattr(api, key, value)
     log_action(db, user.email, "API_OPTIONS_UPDATED", api.name)
@@ -204,8 +266,9 @@ def test_options(api_id: int, payload: APIOptions, db: Session = Depends(get_db)
             headers={"Retry-After": str(wait)},
         )
     data = payload.model_dump(exclude_unset=True)
+    method, headers, body = _merged_request(api, data)
     probe = SimpleNamespace(
-        id=api.id, method=api.method, url=api.url, headers=api.headers,
+        id=api.id, method=method, url=api.url, headers=headers, request_body=body,
         timeout_seconds=data.get("timeout_seconds", api.timeout_seconds),
         expected_status=data.get("expected_status", api.expected_status),
         keyword=(data.get("keyword", api.keyword) or None),
@@ -219,6 +282,28 @@ def test_options(api_id: int, payload: APIOptions, db: Session = Depends(get_db)
     }
 
 
+@router.post("/{api_id}/ssl-check")
+def ssl_check(api_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """Reads the HTTPS certificate expiry date now (rate limited)."""
+    api = get_owned(db, api_id, user)
+    if not (api.url or "").lower().startswith("https://"):
+        raise HTTPException(409, "This API does not use HTTPS")
+    wait = allow(f"ssl:{user.id}", 6, 60)
+    if wait:
+        raise HTTPException(
+            429,
+            detail={"message": f"Please wait {wait}s before checking the certificate again.",
+                    "retry_after": wait},
+            headers={"Retry-After": str(wait)},
+        )
+    r = check_api_ssl(db, api)
+    return {
+        "expires_at": r["expires_at"].isoformat() if r["expires_at"] else None,
+        "days_left": r["days_left"],
+        "error": r["error"],
+    }
+
+
 # Edit / pause / delete are admin-only
 @router.patch("/{api_id}", response_model=APIOut)
 def update_api(api_id: int, payload: APIUpdate, db: Session = Depends(get_db),
@@ -228,8 +313,14 @@ def update_api(api_id: int, payload: APIUpdate, db: Session = Depends(get_db),
     for key, value in data.items():
         if key == "url":
             value = str(value)
+            if value != api.url:
+                _guard_url(value, admin)
+                api.ssl_expires_at = api.ssl_error = api.ssl_alert_level = api.ssl_checked_at = None
         if key == "method":
             value = value.upper()
+            if value in NO_BODY_METHODS:
+                method, headers, body = _merged_request(api, {"method": value})
+                set_request(api, headers, body)
         setattr(api, key, value)
     if set(data) == {"is_active"}:
         action = "API_MONITOR_RESUMED" if api.is_active else "API_MONITOR_PAUSED"

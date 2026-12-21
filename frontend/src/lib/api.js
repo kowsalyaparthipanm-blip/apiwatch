@@ -163,6 +163,41 @@ export const setMyWebhook = (url) => apiFetch('/me/webhook', jsonOpts('PUT', { u
 export const removeMyWebhook = () => apiFetch('/me/webhook', { method: 'DELETE' }).then(parse)
 export const testMyWebhook = () => postLimited('/me/webhook/test')
 
+// ---------- helpers for the API form and settings ----------
+// FastAPI sends validation errors as a JSON list. Show the first one in plain words.
+export function prettyError(err) {
+  const msg = err?.message || 'Something went wrong'
+  if (msg.startsWith('[')) {
+    try {
+      const first = JSON.parse(msg)[0]
+      const field = Array.isArray(first.loc) ? first.loc.filter((x) => x !== 'body').join(' ') : ''
+      const text = (first.msg || '').replace(/^Value error, /, '')
+      return field ? `${field}: ${text}` : text
+    } catch { /* fall through */ }
+  }
+  return msg
+}
+
+export const getMyApis = () => apiFetch('/apis').then(parse)
+export const getApiOne = (id) => apiFetch(`/apis/${id}`).then(parse)
+export const addApi = (payload) => apiFetch('/apis', jsonOpts('POST', payload)).then(parse)
+export const checkSsl = (apiId) => postLimited(`/apis/${apiId}/ssl-check`)
+
+// ---------- maintenance windows ----------
+export const getMaintenance = () => apiFetch('/maintenance').then(parse)
+export const createMaintenance = (body) => apiFetch('/maintenance', jsonOpts('POST', body)).then(parse)
+export const deleteMaintenance = (id) => apiFetch(`/maintenance/${id}`, { method: 'DELETE' }).then(parse)
+
+// ---------- my bell (not the admin one) ----------
+export const getMyNotifications = () => apiFetch('/me/notifications').then(parse)
+export const markMyNotificationsRead = (ids) =>
+  apiFetch('/me/notifications/read', jsonOpts('POST', ids ? { ids } : {})).then(parse)
+
+// ---------- email preferences ----------
+export const getPreferences = () => apiFetch('/me/preferences').then(parse)
+export const updatePreferences = (patch) => apiFetch('/me/preferences', jsonOpts('PUT', patch)).then(parse)
+export const sendSummaryTest = () => postLimited('/me/summary/test')
+
 // ---------- Alerts ----------
 
 export const getRules = (apiId) =>

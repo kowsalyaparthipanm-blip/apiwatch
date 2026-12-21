@@ -22,11 +22,18 @@ from .routers import (
     insights,
     status_page,
     user_webhook,
+    maintenance,
+    me,
 )
 from .checker import start_scheduler, stop_scheduler, scheduler
 from .platform_alert import run_platform_check
 from .retention import run_retention_cleanup
 from .digest import run_digest_job
+from .ssl_monitor import run_ssl_checks
+from .summary import run_summary_job
+from .secrets_box import set_request
+from .models import MonitoredAPI
+from .database import SessionLocal
 from .escalation import run_escalation_check
 
 
@@ -107,12 +114,32 @@ async def lifespan(app: FastAPI):
                 "ALTER TABLE users ADD COLUMN IF NOT EXISTS status_title VARCHAR",
                 "ALTER TABLE users ADD COLUMN IF NOT EXISTS notify_webhook_url VARCHAR",
                 "CREATE UNIQUE INDEX IF NOT EXISTS ix_users_status_slug ON users (status_slug)",
+                # encrypted request headers/body, SSL expiry watching, weekly summary email
+                "ALTER TABLE monitored_apis ADD COLUMN IF NOT EXISTS request_enc TEXT",
+                "ALTER TABLE monitored_apis ADD COLUMN IF NOT EXISTS ssl_monitor BOOLEAN NOT NULL DEFAULT TRUE",
+                "ALTER TABLE monitored_apis ADD COLUMN IF NOT EXISTS ssl_expires_at TIMESTAMPTZ",
+                "ALTER TABLE monitored_apis ADD COLUMN IF NOT EXISTS ssl_checked_at TIMESTAMPTZ",
+                "ALTER TABLE monitored_apis ADD COLUMN IF NOT EXISTS ssl_error VARCHAR",
+                "ALTER TABLE monitored_apis ADD COLUMN IF NOT EXISTS ssl_alert_level INTEGER",
+                "ALTER TABLE users ADD COLUMN IF NOT EXISTS weekly_summary BOOLEAN NOT NULL DEFAULT TRUE",
+                "ALTER TABLE users ADD COLUMN IF NOT EXISTS last_summary_at TIMESTAMPTZ",
             ]
 
             for migration in migrations:
                 conn.execute(text(migration))
 
         logger.info("Database connected and migrations completed.")
+
+        # Headers used to be stored as plain JSON. Encrypt every old row once.
+        with SessionLocal() as sdb:
+            moved = 0
+            for a in sdb.query(MonitoredAPI).filter(MonitoredAPI.request_enc.is_(None)).all():
+                if a.headers:
+                    set_request(a, dict(a.headers), None)
+                    moved += 1
+            sdb.commit()
+            if moved:
+                logger.warning("Encrypted the saved request headers of %s API(s).", moved)
 
         # Start scheduler
         start_scheduler()
@@ -141,6 +168,19 @@ async def lifespan(app: FastAPI):
                 "cron",
                 {"minute": "*/15", "timezone": "UTC"},
                 "digest",
+            ),
+            (
+                run_ssl_checks,
+                "interval",
+                {"minutes": 10},
+                "ssl_expiry",
+            ),
+            (
+                run_summary_job,
+                "cron",
+                {"day_of_week": "mon", "hour": 9, "minute": 0, "timezone": "UTC",
+                 "misfire_grace_time": 10800},
+                "weekly_summary",
             ),
         ]
 
@@ -217,6 +257,8 @@ app.include_router(insights.router)
 app.include_router(status_page.router)
 app.include_router(status_page.public_router)
 app.include_router(user_webhook.router)
+app.include_router(maintenance.router)
+app.include_router(me.router)
 
 
 # -----------------------------

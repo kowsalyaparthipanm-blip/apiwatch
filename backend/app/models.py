@@ -33,6 +33,9 @@ class User(Base):
     # bumped by "force logout": every token issued before the bump stops working
     token_version = Column(Integer, nullable=False, default=0, server_default="0")
     # public status page: the page exists only while status_slug is set
+    # weekly summary email about the user's own APIs
+    weekly_summary = Column(Boolean, nullable=False, default=True, server_default="true")
+    last_summary_at = Column(DateTime(timezone=True), nullable=True)
     status_slug = Column(String, unique=True, index=True, nullable=True)
     status_title = Column(String, nullable=True)
     # Slack / Discord webhook that receives this user's incident alerts
@@ -67,6 +70,25 @@ class MonitoredAPI(Base):
     sla_target = Column(Float, nullable=True)
     # shown on the owner's public status page (opt-in)
     is_public = Column(Boolean, nullable=False, default=False, server_default="false")
+    # custom request: headers and body are stored encrypted (see secrets_box.py).
+    # The old plain `headers` column is emptied by the startup migration.
+    request_enc = Column(Text, nullable=True)
+    # SSL certificate expiry watching (https URLs only)
+    ssl_monitor = Column(Boolean, nullable=False, default=True, server_default="true")
+    ssl_expires_at = Column(DateTime(timezone=True), nullable=True)
+    ssl_checked_at = Column(DateTime(timezone=True), nullable=True)
+    ssl_error = Column(String, nullable=True)
+    ssl_alert_level = Column(Integer, nullable=True)   # last warning sent: 14, 7, 3, 1 or 0 days left
+
+    @property
+    def header_names(self):
+        from .secrets_box import header_names
+        return header_names(self)
+
+    @property
+    def has_body(self):
+        from .secrets_box import has_body
+        return has_body(self)
 
 
 class CheckResult(Base):
@@ -157,3 +179,30 @@ class Announcement(Base):
     created_by = Column(String, nullable=False)                   # admin email
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     expires_at = Column(DateTime(timezone=True), nullable=True)   # None = until the admin removes it
+
+
+class MaintenanceWindow(Base):
+    """Planned downtime. While a window is active the API is not checked, so no incident,
+    no alert and no failed checks that would hurt uptime or the SLA."""
+    __tablename__ = "maintenance_windows"
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    # NULL = all APIs of this user
+    api_id = Column(Integer, ForeignKey("monitored_apis.id", ondelete="CASCADE"), index=True, nullable=True)
+    starts_at = Column(DateTime(timezone=True), nullable=False, index=True)
+    ends_at = Column(DateTime(timezone=True), nullable=False, index=True)
+    note = Column(String, nullable=True)      # private, never shown on the public status page
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class UserNotification(Base):
+    """In-app notification shown in the user's bell."""
+    __tablename__ = "user_notifications"
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    kind = Column(String(20), nullable=False)    # incident | recovered | ssl | quota
+    title = Column(String, nullable=False)
+    body = Column(String, nullable=True)
+    link = Column(String, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), index=True)
+    read_at = Column(DateTime(timezone=True), nullable=True)

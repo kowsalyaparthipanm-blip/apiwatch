@@ -1,116 +1,69 @@
-
 from datetime import datetime, timezone
 from sqlalchemy.orm import Session
-
 from . import models
 from .emailer import send_email
+from .webhook import notify
 from .userwebhook import notify_user
+from .notify import add_notification
 
 
 def _is_breach(rule, r) -> bool:
     if rule.rule_type == "down":
         return not r.success
-
     if rule.rule_type == "slow":
-        return (
-            bool(r.success)
-            and r.response_time_ms is not None
+        return bool(r.success) and r.response_time_ms is not None \
             and r.response_time_ms > (rule.threshold_ms or 0)
-        )
-
     return False
 
 
 def _is_healthy(rule, r) -> bool:
     if rule.rule_type == "down":
         return bool(r.success)
-
     if rule.rule_type == "slow":
-        return (
-            bool(r.success)
-            and (r.response_time_ms or 0) <= (rule.threshold_ms or 0)
-        )
-
+        return bool(r.success) and (r.response_time_ms or 0) <= (rule.threshold_ms or 0)
     return False
 
 
 def evaluate_rules(db: Session, api: models.MonitoredAPI):
-
-    rules = (
-        db.query(models.AlertRule)
-        .filter(
-            models.AlertRule.api_id == api.id,
-            models.AlertRule.is_active.is_(True),
-        )
-        .all()
-    )
-
+    rules = db.query(models.AlertRule).filter(
+        models.AlertRule.api_id == api.id,
+        models.AlertRule.is_active.is_(True),
+    ).all()
     if not rules:
         return
 
     max_n = max(r.consecutive for r in rules)
-
-    recent = (
-        db.query(models.CheckResult)
-        .filter(models.CheckResult.api_id == api.id)
-        .order_by(models.CheckResult.time.desc())
-        .limit(max_n)
-        .all()
-    )
+    recent = (db.query(models.CheckResult)
+                .filter(models.CheckResult.api_id == api.id)
+                .order_by(models.CheckResult.time.desc())
+                .limit(max_n).all())
 
     owner = db.get(models.User, api.user_id)
     label = api.name or api.url
 
     for rule in rules:
-
         window = recent[:rule.consecutive]
-
         if len(window) < rule.consecutive:
-            continue
+            continue  # innum podhumana data illa
 
-        breached = all(
-            _is_breach(rule, r) for r in window
-        )
+        breached = all(_is_breach(rule, r) for r in window)
+        recovered = _is_healthy(rule, window[0])  # latest check healthy
 
-        recovered = _is_healthy(rule, window[0])
+        open_inc = db.query(models.Incident).filter(
+            models.Incident.rule_id == rule.id,
+            models.Incident.status == "open",
+        ).first()
 
-        open_inc = (
-            db.query(models.Incident)
-            .filter(
-                models.Incident.rule_id == rule.id,
-                models.Incident.status == "open",
-            )
-            .first()
-        )
-
-        # ALERT
         if breached and not open_inc:
-
-            reason = (
-                f"{label} DOWN - {rule.consecutive} consecutive failures"
-                if rule.rule_type == "down"
-                else f"{label} SLOW - >{rule.threshold_ms}ms "
-                     f"for {rule.consecutive} checks"
-            )
-
-            db.add(
-                models.Incident(
-                    api_id=api.id,
-                    rule_id=rule.id,
-                    user_id=api.user_id,
-                    reason=reason,
-                )
-            )
-
+            reason = (f"{label} DOWN - {rule.consecutive} consecutive failures"
+                      if rule.rule_type == "down"
+                      else f"{label} SLOW - >{rule.threshold_ms}ms for {rule.consecutive} checks")
+            db.add(models.Incident(api_id=api.id, rule_id=rule.id,
+                                   user_id=api.user_id, reason=reason))
             db.commit()
-
-            # User Slack / Discord notification
-            notify_user(
-                owner,
-                f"[APIWatch] ALERT: {reason}"
-            )
-
-            # Email notification
+            notify(db, "incident", f"[APIWatch] ALERT: {reason}\nURL: {api.url}")
+            notify_user(owner, f"[APIWatch] ALERT: {reason}")
+            _bell(db, api, "incident", f"Incident: {label}", reason)
             if rule.email_enabled and owner:
                 send_email(
                     owner.email,
@@ -119,24 +72,25 @@ def evaluate_rules(db: Session, api: models.MonitoredAPI):
                     f"Time: {datetime.now(timezone.utc):%Y-%m-%d %H:%M UTC}",
                 )
 
-        # RECOVERY
         elif open_inc and recovered:
-
             open_inc.status = "resolved"
             open_inc.resolved_at = datetime.now(timezone.utc)
-
             db.commit()
-
-            # User Slack / Discord notification
-            notify_user(
-                owner,
-                f"[APIWatch] RECOVERED: {label} is healthy again."
-            )
-
-            # Email notification
+            notify(db, "incident", f"[APIWatch] RECOVERED: {label} is healthy again.\nURL: {api.url}")
+            notify_user(owner, f"[APIWatch] RECOVERED: {label} is healthy again.")
+            _bell(db, api, "recovered", f"Recovered: {label}", "Healthy again.")
             if rule.email_enabled and owner:
                 send_email(
                     owner.email,
                     f"[APIWatch] RECOVERED: {label}",
                     f"{label} is healthy again.\n\nURL: {api.url}",
                 )
+
+
+def _bell(db, api, kind, title, body):
+    """In-app notification for the owner. Never lets a bell problem break alerting."""
+    try:
+        add_notification(db, api.user_id, kind, title, body, f"/apis/{api.id}")
+        db.commit()
+    except Exception:
+        db.rollback()
