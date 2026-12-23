@@ -5,6 +5,7 @@ from .emailer import send_email
 from .webhook import notify
 from .userwebhook import notify_user
 from .notify import add_notification
+from .quiet import in_quiet_hours
 
 
 def _is_breach(rule, r) -> bool:
@@ -40,6 +41,7 @@ def evaluate_rules(db: Session, api: models.MonitoredAPI):
 
     owner = db.get(models.User, api.user_id)
     label = api.name or api.url
+    quiet = in_quiet_hours(owner)        # at night: bell only, no email and no Slack/Discord
 
     for rule in rules:
         window = recent[:rule.consecutive]
@@ -58,13 +60,15 @@ def evaluate_rules(db: Session, api: models.MonitoredAPI):
             reason = (f"{label} DOWN - {rule.consecutive} consecutive failures"
                       if rule.rule_type == "down"
                       else f"{label} SLOW - >{rule.threshold_ms}ms for {rule.consecutive} checks")
-            db.add(models.Incident(api_id=api.id, rule_id=rule.id,
-                                   user_id=api.user_id, reason=reason))
+            inc = models.Incident(api_id=api.id, rule_id=rule.id,
+                                  user_id=api.user_id, reason=reason)
+            db.add(inc)
             db.commit()
             notify(db, "incident", f"[APIWatch] ALERT: {reason}\nURL: {api.url}")
-            notify_user(owner, f"[APIWatch] ALERT: {reason}")
-            _bell(db, api, "incident", f"Incident: {label}", reason)
-            if rule.email_enabled and owner:
+            if rule.webhook_enabled and not quiet:
+                notify_user(owner, f"[APIWatch] ALERT: {reason}")
+            _bell(db, api, "incident", f"Incident: {label}", reason, f"/incidents/{inc.id}")
+            if rule.email_enabled and owner and not quiet:
                 send_email(
                     owner.email,
                     f"[APIWatch] ALERT: {label}",
@@ -77,9 +81,10 @@ def evaluate_rules(db: Session, api: models.MonitoredAPI):
             open_inc.resolved_at = datetime.now(timezone.utc)
             db.commit()
             notify(db, "incident", f"[APIWatch] RECOVERED: {label} is healthy again.\nURL: {api.url}")
-            notify_user(owner, f"[APIWatch] RECOVERED: {label} is healthy again.")
-            _bell(db, api, "recovered", f"Recovered: {label}", "Healthy again.")
-            if rule.email_enabled and owner:
+            if rule.webhook_enabled and not quiet:
+                notify_user(owner, f"[APIWatch] RECOVERED: {label} is healthy again.")
+            _bell(db, api, "recovered", f"Recovered: {label}", "Healthy again.", f"/incidents/{open_inc.id}")
+            if rule.email_enabled and owner and not quiet:
                 send_email(
                     owner.email,
                     f"[APIWatch] RECOVERED: {label}",
@@ -87,10 +92,10 @@ def evaluate_rules(db: Session, api: models.MonitoredAPI):
                 )
 
 
-def _bell(db, api, kind, title, body):
+def _bell(db, api, kind, title, body, link=None):
     """In-app notification for the owner. Never lets a bell problem break alerting."""
     try:
-        add_notification(db, api.user_id, kind, title, body, f"/apis/{api.id}")
+        add_notification(db, api.user_id, kind, title, body, link or f"/apis/{api.id}")
         db.commit()
     except Exception:
         db.rollback()

@@ -75,3 +75,14 @@ def has_body(api) -> bool:
     except SecretError:
         return False
     return bool(body)
+
+
+def encrypt_text(value: str) -> str:
+    return _fernet().encrypt(value.encode()).decode()
+
+
+def decrypt_text(token: str) -> str:
+    try:
+        return _fernet().decrypt(token.encode()).decode()
+    except (InvalidToken, ValueError) as e:
+        raise SecretError("Stored secret cannot be decrypted") from e

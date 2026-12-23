@@ -6,13 +6,14 @@ replace the link. Public side (no login): GET /public/status/{slug}.
 What the public can see: service names, up/down state, 30-day uptime, daily bars and
 recent incident times. Never shown: URLs, headers, incident reasons, emails or ids.
 """
+import html
 import re
 import secrets
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import bindparam, text
 from sqlalchemy.orm import Session
@@ -21,7 +22,7 @@ from ..audit import log_action
 from ..auth import get_current_user
 from ..database import get_db
 from ..maint import active_scope, in_maintenance
-from ..models import Incident, MaintenanceWindow, MonitoredAPI, User
+from ..models import Incident, IncidentUpdate, MaintenanceWindow, MonitoredAPI, User
 from ..ratelimit import allow
 
 router = APIRouter(prefix="/status-page", tags=["status-page"])
@@ -160,7 +161,18 @@ def _build(db: Session, user: User) -> dict:
                 "started_at": _iso(i.started_at),
                 "resolved_at": _iso(i.resolved_at),
                 "ongoing": i.status == "open",
+                "updates": [],
+                "_id": i.id,
             })
+        # only updates the owner marked as public; the reason text stays private
+        by_id = {x["_id"]: x for x in incidents}
+        if by_id:
+            for u in (db.query(IncidentUpdate)
+                      .filter(IncidentUpdate.incident_id.in_(list(by_id)), IncidentUpdate.is_public.is_(True))
+                      .order_by(IncidentUpdate.created_at).all()):
+                by_id[u.incident_id]["updates"].append({"message": u.message, "at": _iso(u.created_at)})
+        for x in incidents:
+            x.pop("_id", None)
 
     if ids:
         now = datetime.now(timezone.utc)
@@ -254,3 +266,82 @@ def public_status(slug: str, request: Request, response: Response,
 
     response.headers["Cache-Control"] = f"public, max-age={CACHE_SECONDS}"
     return payload
+
+
+# ---------------- badges (for README files and websites) ----------------
+
+BADGE_UPTIME = text("""
+    SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE success) AS ok
+    FROM check_results
+    WHERE api_id = :id AND time > now() - CAST(:win AS interval)
+""")
+GREEN, YELLOW, ORANGE, RED, GREY, BLUE = "#4c1", "#dfb317", "#fe7d37", "#e05d44", "#9f9f9f", "#007ec6"
+_badge_cache: dict = {}
+
+
+def _badge_svg(label: str, value: str, color: str) -> str:
+    lw, vw = 7 * len(label) + 14, 7 * len(value) + 14
+    w = lw + vw
+    l, v = html.escape(label), html.escape(value)
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="20" role="img" aria-label="{l}: {v}">'
+        f'<title>{l}: {v}</title><linearGradient id="s" x2="0" y2="100%"><stop offset="0" stop-color="#bbb" '
+        f'stop-opacity=".1"/><stop offset="1" stop-opacity=".1"/></linearGradient>'
+        f'<clipPath id="r"><rect width="{w}" height="20" rx="3" fill="#fff"/></clipPath>'
+        f'<g clip-path="url(#r)"><rect width="{lw}" height="20" fill="#555"/>'
+        f'<rect x="{lw}" width="{vw}" height="20" fill="{color}"/><rect width="{w}" height="20" fill="url(#s)"/></g>'
+        f'<g fill="#fff" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" font-size="11">'
+        f'<text x="{lw / 2}" y="14">{l}</text><text x="{lw + vw / 2}" y="14">{v}</text></g></svg>'
+    )
+
+
+@public_router.get("/badge/{slug}/{api_id}/{kind}.svg")
+def public_badge(slug: str, api_id: int, kind: str, request: Request,
+                 days: int = Query(30, ge=1, le=90), db: Session = Depends(get_db)):
+    """A small status or uptime badge. Works only for APIs the owner put on the public page."""
+    ip = request.client.host if request.client else "unknown"
+    wait = allow(f"pub:{ip}", PUBLIC_LIMIT, 60)
+    if wait:
+        raise HTTPException(429, "Too many requests", headers={"Retry-After": str(wait)})
+    if kind not in ("uptime", "status") or not SLUG_RE.fullmatch(slug):
+        raise HTTPException(404, "Not found")
+
+    key = (slug, api_id, kind, days)
+    hit = _badge_cache.get(key)
+    if hit and time.monotonic() - hit[0] < 60:
+        svg = hit[1]
+    else:
+        user = db.query(User).filter(User.status_slug == slug, User.is_active.is_(True)).first()
+        api = db.get(MonitoredAPI, api_id) if user else None
+        if not user or not api or api.user_id != user.id or not api.is_public:
+            raise HTTPException(404, "Not found")
+        if kind == "uptime":
+            r = db.execute(BADGE_UPTIME, {"id": api.id, "win": f"{days} days"}).first()
+            if not r or not r.total:
+                svg = _badge_svg(f"uptime {days}d", "no data", GREY)
+            else:
+                up = r.ok / r.total * 100
+                svg = _badge_svg(f"uptime {days}d", f"{up:.2f}%",
+                                 GREEN if up >= 99.9 else YELLOW if up >= 99 else ORANGE if up >= 95 else RED)
+        else:
+            if not api.is_active:
+                value, color = "paused", GREY
+            elif in_maintenance(api, active_scope(db)):
+                value, color = "maintenance", BLUE
+            else:
+                h = db.execute(LAST_HOUR, {"ids": [api.id]}).first()
+                if not h or not h.total:
+                    value, color = "unknown", GREY
+                else:
+                    up = h.ok / h.total * 100
+                    value, color = (("down", RED) if up < 90 else ("degraded", YELLOW) if up < 99
+                                    else ("operational", GREEN))
+            svg = _badge_svg("status", value, color)
+        if len(_badge_cache) > 2000:
+            _badge_cache.clear()
+        _badge_cache[key] = (time.monotonic(), svg)
+    return Response(content=svg, media_type="image/svg+xml", headers={
+        "Cache-Control": "public, max-age=300",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'",
+    })

@@ -27,6 +27,8 @@ export default function Login() {
   const [adminCode, setAdminCode] = useState('')
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState(false)
+  const [mfaToken, setMfaToken] = useState(null)   // set after the password step when 2FA is on
+  const [code, setCode] = useState('')
   const [server, setServer] = useState('checking')
   const [seconds, setSeconds] = useState(0)
   const navigate = useNavigate()
@@ -70,6 +72,11 @@ export default function Login() {
             : 'Enter a valid email and a password of at least 6 characters'
         )
       }
+      if (data.mfa_required) {
+        setMfaToken(data.mfa_token)
+        setCode('')
+        return
+      }
       setSession(data.access_token, data.email, data.role)
       navigate(data.role === 'admin' ? '/admin' : '/')
     } catch (err) {
@@ -78,6 +85,30 @@ export default function Login() {
           ? 'Cannot reach the server yet. Please try again in a few seconds.'
           : err.message
       )
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function submitCode(e) {
+    e.preventDefault()
+    setError(null)
+    setBusy(true)
+    try {
+      const res = await apiFetch('/auth/login/2fa', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mfa_token: mfaToken, code: code.trim() }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        if (res.status === 401 && /expired/i.test(data.detail || '')) setMfaToken(null)   // start again
+        throw new Error(typeof data.detail === 'string' ? data.detail : 'Enter the code from your app')
+      }
+      setSession(data.access_token, data.email, data.role)
+      navigate(data.role === 'admin' ? '/admin' : '/')
+    } catch (err) {
+      setError(err.message)
     } finally {
       setBusy(false)
     }
@@ -96,6 +127,30 @@ export default function Login() {
       Please refresh the page and try again.
     </Banner>
   ) : null
+
+  if (mfaToken) {
+    return (
+      <AuthShell banner={banner}>
+        <form onSubmit={submitCode} className="flex flex-col gap-4">
+          <div>
+            <h1 className="text-xl font-semibold">Two-factor login</h1>
+            <p className="text-sm muted mt-1">
+              Enter the 6-digit code from your authenticator app. If you lost your phone, use a recovery code.
+            </p>
+          </div>
+          <label className="flex flex-col gap-1.5">
+            <span className="label">Code</span>
+            <input autoFocus required className="field mono" autoComplete="one-time-code" maxLength={20}
+              value={code} onChange={(e) => setCode(e.target.value)} />
+          </label>
+          {error && <p className="text-sm" role="alert" style={{ color: 'var(--err-fg)' }}>{error}</p>}
+          <button disabled={busy} className="btn-primary w-full">{busy ? 'Please wait...' : 'Verify'}</button>
+          <button type="button" className="text-sm muted underline"
+            onClick={() => { setMfaToken(null); setCode(''); setError(null) }}>Back to log in</button>
+        </form>
+      </AuthShell>
+    )
+  }
 
   return (
     <AuthShell banner={banner}>

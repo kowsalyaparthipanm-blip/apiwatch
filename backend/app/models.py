@@ -34,6 +34,17 @@ class User(Base):
     token_version = Column(Integer, nullable=False, default=0, server_default="0")
     # public status page: the page exists only while status_slug is set
     # weekly summary email about the user's own APIs
+    # quiet hours: no email or Slack/Discord messages while it is night for the user
+    quiet_enabled = Column(Boolean, nullable=False, default=False, server_default="false")
+    quiet_start = Column(Integer, nullable=False, default=22, server_default="22")   # hour 0-23
+    quiet_end = Column(Integer, nullable=False, default=7, server_default="7")
+    tz = Column(String, nullable=False, default="UTC", server_default="UTC")
+    # two-factor login (TOTP). The secret is encrypted, recovery codes are stored as hashes.
+    totp_secret_enc = Column(Text, nullable=True)
+    totp_enabled = Column(Boolean, nullable=False, default=False, server_default="false")
+    totp_last_step = Column(Integer, nullable=False, default=0, server_default="0")
+    recovery_hashes = Column(JSON, nullable=True)
+    onboarding_dismissed = Column(Boolean, nullable=False, default=False, server_default="false")
     weekly_summary = Column(Boolean, nullable=False, default=True, server_default="true")
     last_summary_at = Column(DateTime(timezone=True), nullable=True)
     status_slug = Column(String, unique=True, index=True, nullable=True)
@@ -79,6 +90,7 @@ class MonitoredAPI(Base):
     ssl_checked_at = Column(DateTime(timezone=True), nullable=True)
     ssl_error = Column(String, nullable=True)
     ssl_alert_level = Column(Integer, nullable=True)   # last warning sent: 14, 7, 3, 1 or 0 days left
+    group_name = Column(String, nullable=True)         # free label such as Production or Staging
 
     @property
     def header_names(self):
@@ -112,6 +124,9 @@ class AlertRule(Base):
     threshold_ms = Column(Integer, nullable=True)        # only for "slow"
     consecutive = Column(Integer, nullable=False, default=3)
     email_enabled = Column(Boolean, default=True)
+    webhook_enabled = Column(Boolean, nullable=False, default=True, server_default="true")
+    # repeat reminders while an incident stays open (minutes, NULL or 0 = off)
+    remind_every_minutes = Column(Integer, nullable=True)
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
@@ -132,6 +147,9 @@ class Incident(Base):
     # escalation: reminder emails sent while nobody acknowledges the incident
     escalated_at = Column(DateTime(timezone=True), nullable=True)
     escalation_count = Column(Integer, nullable=False, default=0, server_default="0")
+    # owner reminders (rule.remind_every_minutes): how many were sent and when the last one went out
+    reminder_count = Column(Integer, nullable=False, default=0, server_default="0")
+    last_reminded_at = Column(DateTime(timezone=True), nullable=True)
 
 
 class IncidentNote(Base):
@@ -206,3 +224,47 @@ class UserNotification(Base):
     link = Column(String, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), index=True)
     read_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class IncidentUpdate(Base):
+    """A message the owner writes on an incident ("Investigating", "Fixed by rollback").
+    Public ones also appear on the public status page."""
+    __tablename__ = "incident_updates"
+    id = Column(Integer, primary_key=True, index=True)
+    incident_id = Column(Integer, ForeignKey("incidents.id", ondelete="CASCADE"), index=True, nullable=False)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    message = Column(String(500), nullable=False)
+    is_public = Column(Boolean, nullable=False, default=False, server_default="false")
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class UserSession(Base):
+    """One login (one device). The JWT carries `sid`; a revoked row makes that token useless.
+    `tv` is the user's token_version at login, so a force-logout hides older rows."""
+    __tablename__ = "user_sessions"
+    id = Column(Integer, primary_key=True, index=True)
+    sid = Column(String(32), unique=True, index=True, nullable=False)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    tv = Column(Integer, nullable=False, default=0, server_default="0")
+    ip = Column(String(64), nullable=True)
+    user_agent = Column(String(200), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    last_seen_at = Column(DateTime(timezone=True), server_default=func.now())
+    revoked_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class MaintenanceSchedule(Base):
+    """Recurring maintenance, e.g. every Sunday 02:00 for 60 minutes in the user's time zone.
+    `days_mask`: bit 0 = Monday ... bit 6 = Sunday."""
+    __tablename__ = "maintenance_schedules"
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    # NULL = all APIs of this user
+    api_id = Column(Integer, ForeignKey("monitored_apis.id", ondelete="CASCADE"), index=True, nullable=True)
+    days_mask = Column(Integer, nullable=False)
+    start_minute = Column(Integer, nullable=False)       # minutes after local midnight, 0-1439
+    duration_minutes = Column(Integer, nullable=False)   # 5-1440
+    tz = Column(String, nullable=False, default="UTC", server_default="UTC")
+    note = Column(String, nullable=True)                 # private, never shown publicly
+    is_active = Column(Boolean, nullable=False, default=True, server_default="true")
+    created_at = Column(DateTime(timezone=True), server_default=func.now())

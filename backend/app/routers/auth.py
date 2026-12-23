@@ -8,13 +8,16 @@ from sqlalchemy.orm import Session
 
 from ..auth import (
     hash_password, verify_password, create_token, get_current_user,
-    create_reset_token, verify_reset_token,
+    create_reset_token, verify_reset_token, create_mfa_token, decode_mfa_token,
 )
+from ..ratelimit import allow
+from ..totp import check_second_factor
 from .. import settings_store as cfg
 from ..audit import log_action, client_ip
 from ..database import get_db
 from ..emailer import send_email
 from ..models import User, MonitoredAPI
+from ..usersessions import start_session
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -53,8 +56,13 @@ class ResetIn(BaseModel):
     new_password: str = Field(min_length=6, max_length=72)
 
 
-def session_payload(user: User) -> dict:
-    return {"access_token": create_token(user.id, user.token_version), "email": user.email, "role": user.role}
+def session_payload(user: User, request: Request = None, db: Session = None) -> dict:
+    """Token for a fresh login. With db given, the login also becomes a row in the sessions list."""
+    sid = None
+    if db is not None:
+        sid = start_session(db, user, request, client_ip(request))
+        db.commit()
+    return {"access_token": create_token(user.id, user.token_version, sid), "email": user.email, "role": user.role}
 
 
 @router.post("/signup")
@@ -85,7 +93,7 @@ def signup(payload: SignupIn, request: Request, db: Session = Depends(get_db)):
         )
         db.commit()
 
-    return session_payload(user)
+    return session_payload(user, request, db)
 
 
 def _aware(dt):
@@ -140,11 +148,66 @@ def login(payload: LoginIn, request: Request, db: Session = Depends(get_db)):
         db.commit()
         raise HTTPException(403, "Account suspended. Contact the admin.")
 
+    if user.totp_enabled:
+        # password is right, the second step decides. Nothing is cleared or counted yet.
+        log_action(db, user.email, "LOGIN_PASSWORD_OK", "2FA required", ip=ip)
+        db.commit()
+        return {"mfa_required": True, "mfa_token": create_mfa_token(user.id, user.token_version)}
+
     _clear_lock(user)  # a good login resets the counter
     user.last_login_at = now
     log_action(db, user.email, "LOGIN_SUCCESS", user.role, ip=ip)
     db.commit()
-    return session_payload(user)
+    return session_payload(user, request, db)
+
+
+class MfaIn(BaseModel):
+    mfa_token: str = Field(max_length=2000)
+    code: str = Field(min_length=6, max_length=20)
+
+
+@router.post("/login/2fa")
+def login_2fa(payload: MfaIn, request: Request, db: Session = Depends(get_db)):
+    """Second login step: the 6-digit code from the authenticator app, or a recovery code."""
+    ip = client_ip(request)
+    conf = cfg.get_all(db)
+    now = datetime.now(timezone.utc)
+    uid, version = decode_mfa_token(payload.mfa_token)
+    user = db.get(User, uid)
+    if not user or not user.is_active or not user.totp_enabled or (user.token_version or 0) != (version or 0):
+        raise HTTPException(401, "Login expired. Please start again.")
+
+    if conf["lockout_enabled"] and user.locked_until and _aware(user.locked_until) > now:
+        minutes = max(1, int((_aware(user.locked_until) - now).total_seconds() // 60) + 1)
+        raise HTTPException(423, f"Too many failed attempts. Try again in {minutes} minute(s).")
+    wait = allow(f"mfa:{user.id}", 10, 300)
+    if wait:
+        raise HTTPException(429, f"Too many attempts. Try again in {wait}s.", headers={"Retry-After": str(wait)})
+
+    if not check_second_factor(user, payload.code):
+        log_action(db, user.email, "LOGIN_FAILED", "Wrong 2FA code", "Failed", ip=ip)
+        if conf["lockout_enabled"]:              # wrong codes count like wrong passwords
+            window = timedelta(minutes=conf["lockout_window_minutes"])
+            since = _aware(user.failed_login_since)
+            if since is None or now - since > window:
+                user.failed_login_count, user.failed_login_since = 1, now
+            else:
+                user.failed_login_count += 1
+            if user.failed_login_count >= conf["lockout_max_attempts"]:
+                minutes = conf["lockout_duration_minutes"]
+                user.locked_until = now + timedelta(minutes=minutes)
+                user.failed_login_count, user.failed_login_since = 0, None
+                log_action(db, user.email, "LOGIN_LOCKED", f"Locked for {minutes} minute(s)", "Failed", ip=ip)
+                db.commit()
+                raise HTTPException(423, f"Too many failed attempts. Try again in {minutes} minute(s).")
+        db.commit()
+        raise HTTPException(401, "Wrong code")
+
+    _clear_lock(user)
+    user.last_login_at = now
+    log_action(db, user.email, "LOGIN_SUCCESS", f"{user.role} (2FA)", ip=ip)
+    db.commit()
+    return session_payload(user, request, db)
 
 
 @router.get("/me")

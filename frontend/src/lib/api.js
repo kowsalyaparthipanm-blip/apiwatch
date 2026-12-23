@@ -1,4 +1,5 @@
 const BASE = import.meta.env.VITE_API_URL || 'http://localhost:8000'
+export const API_BASE = BASE
 
 // ---------- Session ----------
 
@@ -10,6 +11,8 @@ export const setSession = (token, email, role) => {
   localStorage.setItem('email', email)
   localStorage.setItem('role', role)
 }
+
+export const setToken = (token) => localStorage.setItem('token', token)
 
 export const clearSession = () => {
   localStorage.removeItem('token')
@@ -320,3 +323,61 @@ export const testWebhook = (url) =>
   apiFetch('/admin/webhook/test', jsonOpts('POST', { url })).then(parse)
 export const forceLogoutUser = (id) =>
   apiFetch(`/admin/users/${id}/logout`, { method: 'POST' }).then(parse)
+
+// ---------- live view, analytics, CSV ----------
+export const getLive = () => apiFetch('/me/live').then(parse)
+export const getAnalytics = (hours, apiId) =>
+  apiFetch(`/me/analytics?hours=${hours}${apiId ? `&api_id=${apiId}` : ''}`).then(parse)
+
+// The CSV needs the login token, so it is fetched and saved from here instead of a plain link.
+export async function downloadCsv(hours, kind, apiId) {
+  const res = await apiFetch(
+    `/me/analytics/export?hours=${hours}&kind=${kind}${apiId ? `&api_id=${apiId}` : ''}`
+  )
+  if (res.status === 429) throw await rateLimitError(res)
+  if (!res.ok) await parse(res)
+  const blob = await res.blob()
+  const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '')?.[1] || 'apiwatch.csv'
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = name
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  URL.revokeObjectURL(url)
+  return { truncated: res.headers.get('X-Truncated') === 'true' }
+}
+
+// ---------- incident detail ----------
+export const getIncidentDetail = (id) => apiFetch(`/alerts/incidents/${id}/detail`).then(parse)
+export const addIncidentUpdate = (id, message, isPublic) =>
+  apiFetch(`/alerts/incidents/${id}/updates`, jsonOpts('POST', { message, public: isPublic })).then(parse)
+export const deleteIncidentUpdate = (id, updateId) =>
+  apiFetch(`/alerts/incidents/${id}/updates/${updateId}`, { method: 'DELETE' }).then(parse)
+export const setRuleChannels = (ruleId, patch) =>
+  apiFetch(`/alerts/rules/${ruleId}/channels`, jsonOpts('PATCH', patch)).then(parse)
+
+// ---------- security ----------
+export const get2fa = () => apiFetch('/me/2fa').then(parse)
+export const setup2fa = () => apiFetch('/me/2fa/setup', { method: 'POST' }).then(parse)
+export const enable2fa = (code) => apiFetch('/me/2fa/enable', jsonOpts('POST', { code })).then(parse)
+export const disable2fa = (password, code) =>
+  apiFetch('/me/2fa/disable', jsonOpts('POST', { password, code })).then(parse)
+export const newRecoveryCodes = (password, code) =>
+  apiFetch('/me/2fa/recovery-codes', jsonOpts('POST', { password, code })).then(parse)
+export const revokeAllSessions = () => apiFetch('/me/sessions/revoke-all', { method: 'POST' }).then(parse)
+export const getSessions = () => apiFetch('/me/sessions').then(parse)
+export const revokeSession = (id) => apiFetch(`/me/sessions/${id}`, { method: 'DELETE' }).then(parse)
+export const getAdminUser2fa = (userId) => apiFetch(`/admin/users/${userId}/2fa`).then(parse)
+export const resetAdminUser2fa = (userId) => apiFetch(`/admin/users/${userId}/2fa/reset`, { method: 'POST' }).then(parse)
+
+// ---------- recurring maintenance ----------
+export const getSchedules = () => apiFetch('/maintenance-schedules').then(parse)
+export const createSchedule = (data) => apiFetch('/maintenance-schedules', jsonOpts('POST', data)).then(parse)
+export const toggleSchedule = (id) => apiFetch(`/maintenance-schedules/${id}/toggle`, { method: 'PATCH' }).then(parse)
+export const deleteSchedule = (id) => apiFetch(`/maintenance-schedules/${id}`, { method: 'DELETE' }).then(parse)
+
+// ---------- onboarding ----------
+export const getOnboarding = () => apiFetch('/me/onboarding').then(parse)
+export const dismissOnboarding = () => apiFetch('/me/onboarding/dismiss', { method: 'POST' }).then(parse)

@@ -105,6 +105,7 @@ def create_api(payload: APICreate, db: Session = Depends(get_db),
         method=payload.method,
         headers={},
         interval_seconds=payload.interval_seconds,
+        group_name=payload.group_name,
         user_id=user.id,
     )
     set_request(api, payload.headers, payload.request_body)
@@ -233,6 +234,8 @@ def update_options(api_id: int, payload: APIOptions, db: Session = Depends(get_d
         raise HTTPException(400, "Nothing to change")
     if "keyword" in data:
         data["keyword"] = (data["keyword"] or "").strip() or None
+    if "group_name" in data:
+        data["group_name"] = (data["group_name"] or "").strip() or None
     for key in ("is_public", "ssl_monitor"):      # these two cannot be null
         if key in data and data[key] is None:
             data.pop(key)

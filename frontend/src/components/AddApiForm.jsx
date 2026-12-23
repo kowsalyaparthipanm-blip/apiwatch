@@ -9,7 +9,7 @@ const INTERVALS = [
 ]
 const METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE']
 
-export default function AddApiForm({ onAdded, disabled }) {
+export default function AddApiForm({ onAdded, disabled, groups = [] }) {
   const [name, setName] = useState('')
   const [url, setUrl] = useState('')
   const [interval, setIntervalSec] = useState(30)
@@ -17,6 +17,7 @@ export default function AddApiForm({ onAdded, disabled }) {
   const [method, setMethod] = useState('GET')
   const [rows, setRows] = useState([])
   const [body, setBody] = useState('')
+  const [groupName, setGroupName] = useState('')
   const [err, setErr] = useState(null)
   const [busy, setBusy] = useState(false)
 
@@ -34,6 +35,7 @@ export default function AddApiForm({ onAdded, disabled }) {
     }
     const payload = { name, url, method, interval_seconds: Number(interval), headers }
     if (canHaveBody && body.trim()) payload.request_body = body
+    if (groupName.trim()) payload.group_name = groupName.trim()
     setBusy(true)
     try {
       await addApi(payload)
@@ -41,6 +43,7 @@ export default function AddApiForm({ onAdded, disabled }) {
       setUrl('')
       setRows([])
       setBody('')
+      setGroupName('')
       onAdded?.()
     } catch (e2) {
       setErr(prettyError(e2))
@@ -81,6 +84,13 @@ export default function AddApiForm({ onAdded, disabled }) {
 
         {advanced && (
           <div className="md:col-span-12 flex flex-col gap-4">
+            <label className="flex flex-col gap-1" style={{ maxWidth: 260 }}>
+              <span className="label">Group (optional)</span>
+              <input className="field" list="api-groups" maxLength={40} placeholder="e.g. Production"
+                disabled={disabled} value={groupName} onChange={(e) => setGroupName(e.target.value)} />
+              <datalist id="api-groups">{groups.map((g) => <option key={g} value={g} />)}</datalist>
+            </label>
+
             <label className="flex flex-col gap-1" style={{ maxWidth: 200 }}>
               <span className="label">Method</span>
               <select disabled={disabled} className="field" value={method} onChange={(e) => setMethod(e.target.value)}>

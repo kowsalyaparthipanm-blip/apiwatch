@@ -24,6 +24,12 @@ from .routers import (
     user_webhook,
     maintenance,
     me,
+    me_data,
+    twofa,
+    incident_detail,
+    me_sessions,
+    admin_security,
+    maintenance_schedules,
 )
 from .checker import start_scheduler, stop_scheduler, scheduler
 from .platform_alert import run_platform_check
@@ -35,6 +41,7 @@ from .secrets_box import set_request
 from .models import MonitoredAPI
 from .database import SessionLocal
 from .escalation import run_escalation_check
+from .reminders import run_reminders
 
 
 logging.basicConfig(level=logging.INFO)
@@ -123,6 +130,22 @@ async def lifespan(app: FastAPI):
                 "ALTER TABLE monitored_apis ADD COLUMN IF NOT EXISTS ssl_alert_level INTEGER",
                 "ALTER TABLE users ADD COLUMN IF NOT EXISTS weekly_summary BOOLEAN NOT NULL DEFAULT TRUE",
                 "ALTER TABLE users ADD COLUMN IF NOT EXISTS last_summary_at TIMESTAMPTZ",
+                # groups, quiet hours, 2FA, onboarding, per-rule Slack/Discord switch
+                "ALTER TABLE monitored_apis ADD COLUMN IF NOT EXISTS group_name VARCHAR",
+                "ALTER TABLE alert_rules ADD COLUMN IF NOT EXISTS webhook_enabled BOOLEAN NOT NULL DEFAULT TRUE",
+                "ALTER TABLE users ADD COLUMN IF NOT EXISTS quiet_enabled BOOLEAN NOT NULL DEFAULT FALSE",
+                "ALTER TABLE users ADD COLUMN IF NOT EXISTS quiet_start INTEGER NOT NULL DEFAULT 22",
+                "ALTER TABLE users ADD COLUMN IF NOT EXISTS quiet_end INTEGER NOT NULL DEFAULT 7",
+                "ALTER TABLE users ADD COLUMN IF NOT EXISTS tz VARCHAR NOT NULL DEFAULT 'UTC'",
+                "ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_secret_enc TEXT",
+                "ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_enabled BOOLEAN NOT NULL DEFAULT FALSE",
+                "ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_last_step INTEGER NOT NULL DEFAULT 0",
+                "ALTER TABLE users ADD COLUMN IF NOT EXISTS recovery_hashes JSON",
+                "ALTER TABLE users ADD COLUMN IF NOT EXISTS onboarding_dismissed BOOLEAN NOT NULL DEFAULT FALSE",
+                # repeat reminders for open incidents
+                "ALTER TABLE alert_rules ADD COLUMN IF NOT EXISTS remind_every_minutes INTEGER",
+                "ALTER TABLE incidents ADD COLUMN IF NOT EXISTS reminder_count INTEGER NOT NULL DEFAULT 0",
+                "ALTER TABLE incidents ADD COLUMN IF NOT EXISTS last_reminded_at TIMESTAMPTZ",
             ]
 
             for migration in migrations:
@@ -162,6 +185,12 @@ async def lifespan(app: FastAPI):
                 "interval",
                 {"seconds": 60},
                 "escalation",
+            ),
+            (
+                run_reminders,
+                "interval",
+                {"seconds": 60},
+                "incident_reminders",
             ),
             (
                 run_digest_job,
@@ -259,6 +288,12 @@ app.include_router(status_page.public_router)
 app.include_router(user_webhook.router)
 app.include_router(maintenance.router)
 app.include_router(me.router)
+app.include_router(me_data.router)
+app.include_router(twofa.router)
+app.include_router(incident_detail.router)
+app.include_router(me_sessions.router)
+app.include_router(admin_security.router)
+app.include_router(maintenance_schedules.router)
 
 
 # -----------------------------

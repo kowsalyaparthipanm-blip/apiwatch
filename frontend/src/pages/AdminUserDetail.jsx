@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import Modal from '../components/Modal'
-import { getAdminUserDetail, setUserStatus, setUserQuota } from '../lib/api'
+import { getAdminUserDetail, setUserStatus, setUserQuota, getAdminUser2fa, resetAdminUser2fa } from '../lib/api'
 
 const fmt = (d) => (d ? new Date(d).toLocaleString() : '-')
 const uptimeColor = (u) =>
@@ -24,10 +24,25 @@ export default function AdminUserDetail() {
   const [error, setError] = useState(null)
   const [quotaOpen, setQuotaOpen] = useState(false)
   const [quotaVal, setQuotaVal] = useState('')
+  const [twoFa, setTwoFa] = useState(false)          // does this user have 2FA on?
+  const [resetOpen, setResetOpen] = useState(false)
+  const [notice, setNotice] = useState(null)
 
   const load = () =>
     getAdminUserDetail(id).then((x) => (setD(x), setError(null))).catch((e) => setError(e.message))
   useEffect(() => { load() }, [id])
+  useEffect(() => { getAdminUser2fa(id).then((r) => setTwoFa(!!r.enabled)).catch(() => setTwoFa(false)) }, [id])
+
+  async function resetTwoFa() {
+    setError(null)
+    setNotice(null)
+    try {
+      await resetAdminUser2fa(d.user.id)
+      setResetOpen(false)
+      setTwoFa(false)
+      setNotice('Two-factor login was reset. The user was logged out everywhere and got an email.')
+    } catch (err) { setResetOpen(false); setError(err.message) }
+  }
 
   async function toggleStatus() {
     setError(null)
@@ -73,6 +88,7 @@ export default function AdminUserDetail() {
           {!isAdmin && !isMe && (
             <div className="flex gap-2">
               <button className="btn-sm btn-sm-primary" onClick={() => { setQuotaVal(String(u.api_quota)); setQuotaOpen(true) }}>Edit quota</button>
+              {twoFa && <button className="btn-sm" onClick={() => setResetOpen(true)}>Reset 2FA</button>}
               <button className="btn-sm btn-sm-warn" onClick={toggleStatus}>{u.is_active ? 'Suspend' : 'Reactivate'}</button>
             </div>
           )}
@@ -80,6 +96,7 @@ export default function AdminUserDetail() {
       </div>
 
       {error && <p style={{ color: 'var(--err-fg)' }}>{error}</p>}
+      {notice && <p style={{ color: 'var(--ok-fg)' }}>{notice}</p>}
 
       <section className="grid grid-cols-2 xl:grid-cols-4 gap-4 items-stretch">
         <article className="card card-indigo flex flex-col gap-2">
@@ -180,6 +197,20 @@ export default function AdminUserDetail() {
           )}
         </article>
       </section>
+
+      {resetOpen && (
+        <Modal title="Reset two-factor login?" onClose={() => setResetOpen(false)}>
+          <p className="text-sm">
+            This turns off two-factor login for <b>{u.email}</b>, logs them out on every device and emails them.
+            Until they turn it on again, they can log in with the password only. Do this only after you have
+            checked that the person really is the account owner.
+          </p>
+          <div className="flex justify-end gap-2">
+            <button type="button" className="btn-ghost" onClick={() => setResetOpen(false)}>Cancel</button>
+            <button type="button" className="btn-primary" onClick={resetTwoFa}>Reset 2FA</button>
+          </div>
+        </Modal>
+      )}
 
       {quotaOpen && (
         <Modal title="Edit API quota" onClose={() => setQuotaOpen(false)}>

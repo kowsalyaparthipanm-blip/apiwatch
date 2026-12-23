@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { getMyApis, getMaintenance, createMaintenance, deleteMaintenance, prettyError } from '../lib/api'
+import RecurringMaintenance from '../components/RecurringMaintenance'
 
 const DURATIONS = [
   { m: 30, label: '30 minutes' },
@@ -134,6 +135,8 @@ export default function UserMaintenance() {
           Your note is never shown there.
         </p>
       </section>
+
+      <RecurringMaintenance apis={apis} />
 
       <section className="card card-teal flex flex-col gap-3" style={{ padding: 24 }}>
         <h2 className="font-semibold">Your windows</h2>

@@ -61,6 +61,7 @@ function ApiCard({ api, metrics, risk, accent }) {
         </div>
         <p className="mono text-xs muted break-all">{api.url}</p>
         <div className="flex flex-wrap gap-2">
+          {api.group_name && <span className="pill pill-plain">{api.group_name}</span>}
           {api.is_active && <RiskBadge risk={risk} />}
           {showSsl && <span className={`pill ${ssl.pill}`} title={ssl.title}>{ssl.label}</span>}
         </div>
@@ -82,6 +83,9 @@ export default function Dashboard() {
   const [quota, setQuota] = useState(null)
   const [error, setError] = useState(null)
   const [loading, setLoading] = useState(true)
+  const [q, setQ] = useState('')
+  const [group, setGroup] = useState('all')       // 'all' | '__none' | a group name
+  const [sortBy, setSortBy] = useState('name')
 
   async function load() {
     try {
@@ -117,6 +121,22 @@ export default function Dashboard() {
     return () => { clearInterval(t1); clearInterval(t2) }
   }, [])
 
+  const groups = [...new Set(apis.map((a) => a.group_name).filter(Boolean))].sort()
+  const needle = q.trim().toLowerCase()
+  const RANK = { down: 0, degraded: 1, nodata: 2, up: 3, paused: 4 }
+  const statusOf = (a) => (a.is_active ? getStatus(metrics[a.id]?.['1h']) : 'paused')
+  const visible = apis
+    .filter((a) => group === 'all' || (group === '__none' ? !a.group_name : a.group_name === group))
+    .filter((a) => !needle || a.name.toLowerCase().includes(needle) || a.url.toLowerCase().includes(needle))
+    .sort((a, b) => {
+      if (sortBy === 'status') return RANK[statusOf(a)] - RANK[statusOf(b)] || a.name.localeCompare(b.name)
+      if (sortBy === 'uptime') {
+        const up = (x) => metrics[x.id]?.['1h']?.uptime_percent ?? 101
+        return up(a) - up(b) || a.name.localeCompare(b.name)
+      }
+      return a.name.localeCompare(b.name)
+    })
+
   return (
     <div className="flex flex-col gap-6">
       <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -139,7 +159,7 @@ export default function Dashboard() {
         )}
       </section>
 
-      <AddApiForm onAdded={() => { load(); loadRisks(); loadQuota() }} />
+      <AddApiForm groups={groups} onAdded={() => { load(); loadRisks(); loadQuota() }} />
 
       {error && <p style={{ color: 'var(--err-fg)' }}>Error: {error}</p>}
       {loading && (
@@ -152,9 +172,33 @@ export default function Dashboard() {
         <p className="muted">No APIs yet. Add your first API above.</p>
       )}
 
+      {apis.length >= 2 && (
+        <section className="flex flex-wrap items-center gap-3" aria-label="Find and sort APIs">
+          <input type="search" className="field" style={{ maxWidth: 260 }} placeholder="Search name or URL"
+            aria-label="Search APIs" value={q} onChange={(e) => setQ(e.target.value)} />
+          {groups.length > 0 && (
+            <select className="field" style={{ width: 'auto' }} aria-label="Filter by group" value={group}
+              onChange={(e) => setGroup(e.target.value)}>
+              <option value="all">All groups</option>
+              {groups.map((g) => <option key={g} value={g}>{g}</option>)}
+              <option value="__none">No group</option>
+            </select>
+          )}
+          <select className="field" style={{ width: 'auto' }} aria-label="Sort APIs" value={sortBy}
+            onChange={(e) => setSortBy(e.target.value)}>
+            <option value="name">Sort: name</option>
+            <option value="status">Sort: worst status first</option>
+            <option value="uptime">Sort: lowest uptime first</option>
+          </select>
+          <span className="text-xs muted">{visible.length} of {apis.length}</span>
+        </section>
+      )}
+      {apis.length > 0 && visible.length === 0 && <p className="text-sm muted">No APIs match your search.</p>}
+
       <section className="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
-        {apis.map((a, i) => (
-          <ApiCard key={a.id} api={a} metrics={metrics[a.id]} risk={risks[a.id]} accent={ACCENTS[i % 4]} />
+        {visible.map((a) => (
+          <ApiCard key={a.id} api={a} metrics={metrics[a.id]} risk={risks[a.id]}
+            accent={ACCENTS[apis.findIndex((x) => x.id === a.id) % 4]} />
         ))}
       </section>
     </div>

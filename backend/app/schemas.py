@@ -53,6 +53,12 @@ class APICreate(BaseModel):
     headers: dict[str, str] = Field(default_factory=dict)
     request_body: Optional[str] = Field(default=None, max_length=MAX_BODY)
     interval_seconds: int = Field(default=60, ge=10)
+    group_name: Optional[str] = Field(default=None, max_length=40)
+
+    @field_validator("group_name")
+    @classmethod
+    def _group(cls, v):
+        return (v or "").strip() or None
 
     @field_validator("method", mode="before")
     @classmethod
@@ -89,6 +95,7 @@ class APIOptions(BaseModel):
     sla_target: Optional[float] = Field(default=None, ge=90, lt=100)
     is_public: Optional[bool] = None
     ssl_monitor: Optional[bool] = None
+    group_name: Optional[str] = Field(default=None, max_length=40)
     # request: headers are add/replace (headers_set) or remove (headers_remove) so secret
     # values never have to travel back to the browser. request_body null or "" clears it.
     method: Optional[Method] = None
@@ -135,5 +142,6 @@ class APIOut(BaseModel):
     ssl_expires_at: Optional[datetime] = None
     ssl_checked_at: Optional[datetime] = None
     ssl_error: Optional[str] = None
+    group_name: Optional[str] = None
 
     model_config = {"from_attributes": True}

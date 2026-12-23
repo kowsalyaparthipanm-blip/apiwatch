@@ -6,6 +6,8 @@ const ITEMS = [
   { to: '/', end: true, label: 'Overview', icon: 'dashboard' },
   { to: '/apis', label: 'API Management', icon: 'dns' },
   { to: '/incidents', label: 'Incidents & Alerts', icon: 'notifications_active', badge: 'incidents' },
+  { to: '/realtime', label: 'Real-Time', icon: 'monitor_heart' },
+  { to: '/analytics', label: 'Analytics & Reports', icon: 'analytics' },
   { to: '/forecast', label: 'AI Risk & Forecasting', icon: 'query_stats' },
   { to: '/maintenance', label: 'Maintenance', icon: 'build' },
   { to: '/status-page', label: 'Status Page', icon: 'public' },

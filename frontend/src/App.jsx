@@ -26,6 +26,9 @@ import AdminSuspicious from './pages/AdminSuspicious'
 import QuotaRequests from './pages/QuotaRequests'
 import UserStatusPage from './pages/UserStatusPage'
 import UserMaintenance from './pages/UserMaintenance'
+import UserRealtime from './pages/UserRealtime'
+import UserAnalytics from './pages/UserAnalytics'
+import UserIncidentDetail from './pages/UserIncidentDetail'
 import PublicStatus from './pages/PublicStatus'
 import Layout from './components/Layout'
 import AdminShell from './components/AdminShell'
@@ -69,6 +72,9 @@ export default function App() {
       <Route path="/quota" element={<Protected><QuotaRequests /></Protected>} />
       <Route path="/status-page" element={<Protected><UserStatusPage /></Protected>} />
       <Route path="/maintenance" element={<Protected><UserMaintenance /></Protected>} />
+      <Route path="/realtime" element={<Protected><UserRealtime /></Protected>} />
+      <Route path="/analytics" element={<Protected><UserAnalytics /></Protected>} />
+      <Route path="/incidents/:id" element={<Protected><UserIncidentDetail /></Protected>} />
 
       {/* public: anyone with the link can open it, no login and no app layout */}
       <Route path="/status/:slug" element={<PublicStatus />} />

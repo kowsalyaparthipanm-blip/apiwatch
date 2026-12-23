@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react'
 import { updateEmail, changePassword, getRole, getQuota } from '../lib/api'
-import WebhookCard from '../components/WebhookCard'
+import WebhookCard from '../components/Webhookcard'
 import EmailPrefsCard from '../components/EmailPrefsCard'
+import QuietHoursCard from '../components/QuietHoursCard'
+import SecurityCard from '../components/SecurityCard'
+import SessionsCard from '../components/SessionsCard'
 
 function Msg({ m }) {
   if (!m) return null
@@ -128,6 +131,12 @@ export default function Profile() {
       <WebhookCard />
 
       <EmailPrefsCard />
+
+      <QuietHoursCard />
+
+      <SecurityCard />
+
+      <SessionsCard />
     </div>
   )
 }

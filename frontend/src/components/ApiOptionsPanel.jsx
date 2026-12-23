@@ -55,6 +55,7 @@ export default function ApiOptionsPanel({ api, onSaved }) {
   const [form, setForm] = useState(() => fromApi(api))
   const [req, setReq] = useState({ method: api.method, bodyMode: 'keep', bodyText: '', rows: [], removed: [] })
   const [sslOn, setSslOn] = useState(api.ssl_monitor !== false)
+  const [groupName, setGroupName] = useState(api.group_name ?? '')
   const [msg, setMsg] = useState(null)        // { kind: 'ok' | 'err' | 'warn', text }
   const [testMsg, setTestMsg] = useState(null)
   const [sslMsg, setSslMsg] = useState(null)
@@ -105,6 +106,7 @@ export default function ApiOptionsPanel({ api, onSaved }) {
     try {
       const updated = await updateApiOptions(api.id, {
         ...b.check, ...b.request, sla_target: Number(form.sla_target), ssl_monitor: sslOn,
+        group_name: groupName.trim() || null,
       })
       onSaved?.(updated)
       setReq({ method: updated.method, bodyMode: 'keep', bodyText: '', rows: [], removed: [] })
@@ -136,6 +138,15 @@ export default function ApiOptionsPanel({ api, onSaved }) {
 
   return (
     <form onSubmit={onSave} className="flex flex-col gap-6">
+      <article className="card card-pink flex flex-col gap-3" style={{ padding: 24 }}>
+        <header>
+          <h2 className="font-semibold">Group</h2>
+          <p className="text-xs muted">A label such as Production or Staging, to find APIs faster on the API page.</p>
+        </header>
+        <input className="field" style={{ maxWidth: 260 }} maxLength={40} placeholder="e.g. Production"
+          aria-label="Group" value={groupName} onChange={(e) => setGroupName(e.target.value)} />
+      </article>
+
       <article className="card card-indigo flex flex-col gap-4" style={{ padding: 24 }}>
         <header>
           <h2 className="font-semibold">Request</h2>

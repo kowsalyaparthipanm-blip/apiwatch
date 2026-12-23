@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { getStatusPage, updateStatusPage, rotateStatusPage, updateApiOptions } from '../lib/api'
+import { API_BASE, getStatusPage, updateStatusPage, rotateStatusPage, updateApiOptions } from '../lib/api'
 
 export default function UserStatusPage() {
   const [page, setPage] = useState(null)   // { enabled, slug, title, apis: [...] }
@@ -48,6 +48,15 @@ export default function UserStatusPage() {
     })
 
   const link = page?.slug ? `${window.location.origin}/status/${page.slug}` : ''
+
+  async function copyText(text, what) {
+    try {
+      await navigator.clipboard.writeText(text)
+      setNote(`${what} copied.`)
+    } catch {
+      setNote('Could not copy automatically. Select the text and copy it.')
+    }
+  }
 
   async function copy() {
     try {
@@ -153,6 +162,38 @@ export default function UserStatusPage() {
           <p className="text-xs muted">{shown} service{shown > 1 ? 's' : ''} ticked. Turn the page on to publish.</p>
         )}
       </section>
+
+      {page.enabled && page.apis.some((a) => a.is_public) && (
+        <section className="card card-pink flex flex-col gap-3" style={{ padding: 24 }}>
+          <header>
+            <h2 className="font-semibold">Badges</h2>
+            <p className="text-xs muted">
+              Paste a badge into a README or a website. It updates by itself. Replacing your status page link
+              also changes the badge addresses.
+            </p>
+          </header>
+          {page.apis.filter((a) => a.is_public).map((a) => {
+            const base = `${API_BASE}/public/badge/${page.slug}/${a.id}`
+            return (
+              <div key={a.id} className="inset flex flex-col gap-2" style={{ padding: 12 }}>
+                <p className="font-medium">{a.name}</p>
+                <div className="flex flex-wrap items-center gap-3">
+                  <img src={`${base}/uptime.svg`} alt={`${a.name} uptime badge`} height="20" />
+                  <img src={`${base}/status.svg`} alt={`${a.name} status badge`} height="20" />
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button className="btn-sm" onClick={() => copyText(`[![uptime](${base}/uptime.svg)](${link})`, 'Uptime badge')}>
+                    Copy uptime badge
+                  </button>
+                  <button className="btn-sm" onClick={() => copyText(`[![status](${base}/status.svg)](${link})`, 'Status badge')}>
+                    Copy status badge
+                  </button>
+                </div>
+              </div>
+            )
+          })}
+        </section>
+      )}
     </div>
   )
 }

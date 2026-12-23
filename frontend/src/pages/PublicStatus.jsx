@@ -157,6 +157,15 @@ export default function PublicStatus() {
                   </p>
                 </div>
                 <span className={`pill ${i.ongoing ? 'pill-err' : 'pill-ok'}`}>{i.ongoing ? 'Ongoing' : 'Resolved'}</span>
+                {i.updates?.length > 0 && (
+                  <ul className="w-full flex flex-col gap-1 pt-2" style={{ borderTop: '1px solid var(--outline-variant)' }}>
+                    {i.updates.map((u, n) => (
+                      <li key={n} className="text-sm">
+                        <span className="text-xs muted">{when(u.at)}</span> {u.message}
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </li>
             ))}
           </ul>

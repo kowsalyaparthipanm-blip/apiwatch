@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta, timezone
 from typing import Optional, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 from .. import models
@@ -12,12 +12,27 @@ from ..auth import get_current_user, require_admin
 router = APIRouter(prefix="/alerts", tags=["alerts"])
 
 
+REMIND_MIN, REMIND_MAX = 15, 1440     # minutes between reminders (0 or empty = off)
+
+
+def _check_remind(v):
+    if v in (None, 0):
+        return v
+    if not (REMIND_MIN <= v <= REMIND_MAX):
+        raise ValueError(f"Reminders must be every {REMIND_MIN} to {REMIND_MAX} minutes, or off")
+    return v
+
+
 class RuleIn(BaseModel):
     api_id: int
     rule_type: Literal["down", "slow"]
     threshold_ms: Optional[int] = Field(None, ge=1)
     consecutive: int = Field(3, ge=1, le=20)
     email_enabled: bool = True
+    webhook_enabled: bool = True      # Slack / Discord message for this rule
+    remind_every_minutes: Optional[int] = None   # repeat reminder while the incident stays open
+
+    _remind = field_validator("remind_every_minutes")(lambda cls, v: _check_remind(v))
 
 
 class RuleOut(RuleIn):
@@ -60,6 +75,30 @@ def toggle_rule(rule_id: int, db: Session = Depends(get_db), user=Depends(get_cu
         raise HTTPException(404, "Rule not found")
     _own_api(db, rule.api_id, user)
     rule.is_active = not rule.is_active
+    db.commit()
+    db.refresh(rule)
+    return rule
+
+
+class ChannelsIn(BaseModel):
+    model_config = {"extra": "forbid"}
+    email_enabled: Optional[bool] = None
+    webhook_enabled: Optional[bool] = None
+    remind_every_minutes: Optional[int] = None   # 0 turns reminders off
+
+    _remind = field_validator("remind_every_minutes")(lambda cls, v: _check_remind(v))
+
+
+@router.patch("/rules/{rule_id}/channels", response_model=RuleOut)
+def set_channels(rule_id: int, data: ChannelsIn, db: Session = Depends(get_db),
+                 user=Depends(get_current_user)):
+    rule = db.get(models.AlertRule, rule_id)
+    if not rule:
+        raise HTTPException(404, "Rule not found")
+    _own_api(db, rule.api_id, user)
+    for key, value in data.model_dump(exclude_unset=True).items():
+        if value is not None:
+            setattr(rule, key, value)
     db.commit()
     db.refresh(rule)
     return rule
