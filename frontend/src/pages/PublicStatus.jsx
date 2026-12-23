@@ -107,7 +107,7 @@ export default function PublicStatus() {
                   <h2 className="font-semibold">{s.name}</h2>
                   <span className={`pill ${st.pill}`}>{st.label}</span>
                 </div>
-                <div className="flex gap-[3px]" role="img"
+                <div className="flex gap-0.75" role="img"
                   aria-label={`Daily uptime for the last ${s.days.length} days`}>
                   {s.days.map((d) => (
                     <div key={d.date} className="flex-1 rounded-sm" style={{ height: 28, background: barColor(d.uptime) }}

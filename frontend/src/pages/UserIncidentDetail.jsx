@@ -134,7 +134,7 @@ export default function UserIncidentDetail() {
                     <span className="font-medium">{k.label}</span>
                     {e.kind === 'update' && e.public && <span className="pill pill-info ml-2">Public</span>}
                   </p>
-                  <p className="text-sm break-words">{e.text}</p>
+                  <p className="text-sm wrap-break-word">{e.text}</p>
                   <p className="text-xs muted">{new Date(e.at).toLocaleString()}</p>
                 </div>
                 {e.kind === 'update' && e.mine && (
