@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 from sqlalchemy import (
-    Column, Integer, String, Boolean, Float, DateTime, ForeignKey, JSON, Text,
+    Column, Integer, String, Boolean, Float, DateTime, ForeignKey, JSON, Text, Date,
 )
 from sqlalchemy.sql import func
 from .database import Base
@@ -91,6 +91,16 @@ class MonitoredAPI(Base):
     ssl_error = Column(String, nullable=True)
     ssl_alert_level = Column(Integer, nullable=True)   # last warning sent: 14, 7, 3, 1 or 0 days left
     group_name = Column(String, nullable=True)         # free label such as Production or Staging
+    # monitor type: "http" (we call the URL) or "heartbeat" (the user's job calls us). Later: tcp, dns.
+    check_type = Column(String(16), nullable=False, default="http", server_default="http")
+    # heartbeat only: seconds after the expected ping before it counts as missed
+    grace_seconds = Column(Integer, nullable=True)
+    # the ping URL secret: lookup by SHA-256 hash, full value kept encrypted so only the owner can show it again
+    hb_token_hash = Column(String(64), unique=True, index=True, nullable=True)
+    hb_token_enc = Column(Text, nullable=True)
+    hb_last_ping_at = Column(DateTime(timezone=True), nullable=True)
+    hb_last_status = Column(String(8), nullable=True)           # "ok" | "fail" (what the last ping said)
+    hb_next_miss_at = Column(DateTime(timezone=True), nullable=True)   # when the next missing ping is recorded
 
     @property
     def header_names(self):
@@ -268,3 +278,20 @@ class MaintenanceSchedule(Base):
     note = Column(String, nullable=True)                 # private, never shown publicly
     is_active = Column(Boolean, nullable=False, default=True, server_default="true")
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class DailyRollup(Base):
+    """One row per API per UTC day, filled by the nightly roll-up job and kept far longer than the raw
+    check_results rows. Checks that fall inside planned maintenance are NOT counted, so planned
+    downtime never lowers uptime or the SLA. avg_ms / p95_ms are over all checks that have a response time
+    (the same definition as the live metrics)."""
+    __tablename__ = "daily_rollups"
+    api_id = Column(Integer, ForeignKey("monitored_apis.id", ondelete="CASCADE"), primary_key=True)
+    day = Column(Date, primary_key=True)                  # UTC day
+    total = Column(Integer, nullable=False, default=0, server_default="0")
+    ok = Column(Integer, nullable=False, default=0, server_default="0")
+    avg_ms = Column(Float, nullable=True)
+    p95_ms = Column(Float, nullable=True)
+    incidents = Column(Integer, nullable=False, default=0, server_default="0")             # started that day
+    maintenance_minutes = Column(Integer, nullable=False, default=0, server_default="0")   # excluded from the counts
+    computed_at = Column(DateTime(timezone=True), server_default=func.now())

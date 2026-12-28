@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { describeTarget } from '../lib/target'
 import { Link } from 'react-router-dom'
 import Modal from '../components/Modal'
 import BulkBar from '../components/BulkBar'
@@ -133,7 +134,7 @@ export default function AdminApis() {
                     </td>
                     <td>
                       <Link to={`/apis/${a.id}`} className="font-medium text-brand-indigo hover:underline">{a.name}</Link>
-                      <p className="mono text-xs muted break-all">{a.method} {a.url}</p>
+                      <p className="mono text-xs muted break-all">{describeTarget(a)}</p>
                     </td>
                     <td className="text-xs muted">{a.owner ?? '-'}</td>
                     <td><span className={`pill ${s.pill}`}>{s.label}</span></td>

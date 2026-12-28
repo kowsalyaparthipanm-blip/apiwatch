@@ -30,6 +30,8 @@ from .routers import (
     me_sessions,
     admin_security,
     maintenance_schedules,
+    rollups,
+    heartbeats,
 )
 from .checker import start_scheduler, stop_scheduler, scheduler
 from .platform_alert import run_platform_check
@@ -42,6 +44,8 @@ from .models import MonitoredAPI
 from .database import SessionLocal
 from .escalation import run_escalation_check
 from .reminders import run_reminders
+from .rollups import run_rollup_job, start_backfill_thread
+from .heartbeat import run_heartbeat_checks
 
 
 logging.basicConfig(level=logging.INFO)
@@ -146,6 +150,15 @@ async def lifespan(app: FastAPI):
                 "ALTER TABLE alert_rules ADD COLUMN IF NOT EXISTS remind_every_minutes INTEGER",
                 "ALTER TABLE incidents ADD COLUMN IF NOT EXISTS reminder_count INTEGER NOT NULL DEFAULT 0",
                 "ALTER TABLE incidents ADD COLUMN IF NOT EXISTS last_reminded_at TIMESTAMPTZ",
+                # heartbeat monitors (check_type 'http' keeps every existing monitor exactly as it was)
+                "ALTER TABLE monitored_apis ADD COLUMN IF NOT EXISTS check_type VARCHAR(16) NOT NULL DEFAULT 'http'",
+                "ALTER TABLE monitored_apis ADD COLUMN IF NOT EXISTS grace_seconds INTEGER",
+                "ALTER TABLE monitored_apis ADD COLUMN IF NOT EXISTS hb_token_hash VARCHAR(64)",
+                "ALTER TABLE monitored_apis ADD COLUMN IF NOT EXISTS hb_token_enc TEXT",
+                "ALTER TABLE monitored_apis ADD COLUMN IF NOT EXISTS hb_last_ping_at TIMESTAMPTZ",
+                "ALTER TABLE monitored_apis ADD COLUMN IF NOT EXISTS hb_last_status VARCHAR(8)",
+                "ALTER TABLE monitored_apis ADD COLUMN IF NOT EXISTS hb_next_miss_at TIMESTAMPTZ",
+                "CREATE UNIQUE INDEX IF NOT EXISTS ix_monitored_apis_hb_token_hash ON monitored_apis (hb_token_hash)",
             ]
 
             for migration in migrations:
@@ -193,6 +206,18 @@ async def lifespan(app: FastAPI):
                 "incident_reminders",
             ),
             (
+                run_heartbeat_checks,
+                "interval",
+                {"seconds": 30},
+                "heartbeat_checks",
+            ),
+            (
+                run_rollup_job,
+                "cron",
+                {"hour": 0, "minute": 10, "timezone": "UTC", "misfire_grace_time": 3600},
+                "daily_rollup",
+            ),
+            (
                 run_digest_job,
                 "cron",
                 {"minute": "*/15", "timezone": "UTC"},
@@ -225,6 +250,8 @@ async def lifespan(app: FastAPI):
             )
 
         logger.info("APIWatch scheduler started successfully.")
+
+        start_backfill_thread()   # fills missing roll-up days (the one-time backfill) in the background
 
     except Exception:
         logger.exception("APIWatch startup failed.")
@@ -294,6 +321,9 @@ app.include_router(incident_detail.router)
 app.include_router(me_sessions.router)
 app.include_router(admin_security.router)
 app.include_router(maintenance_schedules.router)
+app.include_router(rollups.router)
+app.include_router(heartbeats.router)
+app.include_router(heartbeats.ping_router)
 
 
 # -----------------------------

@@ -13,6 +13,8 @@ import ApiOptionsPanel from '../components/ApiOptionsPanel'
 import RiskPanel from '../components/RiskPanel'
 import ForecastPanel from '../components/ForecastPanel'
 import { fmtDuration } from '../lib/format'
+import HeartbeatPanel from '../components/HeartbeatPanel'
+import { describeTarget, isHeartbeat } from '../lib/target'
 
 const RANGES = [
   { label: '1h', hours: 1 },
@@ -184,12 +186,12 @@ export default function ApiDetail() {
           </div>
           {api && (
             <p className="mono text-xs muted break-all">
-              {api.method} {api.url} · Interval: {api.interval_seconds}s
+              {describeTarget(api)}{isHeartbeat(api) ? '' : ` · Interval: ${api.interval_seconds}s`}
             </p>
           )}
           {api && (
             <div className="flex flex-wrap items-center gap-3 mt-3">
-              {api.is_active && (
+              {api.is_active && !isHeartbeat(api) && (
               <button onClick={onCheckNow} disabled={checking || waitSec > 0} className="btn-sm"
                 style={checking || waitSec > 0 ? { opacity: 0.5, cursor: 'not-allowed' } : undefined}
                 title="Run one check right now">
@@ -229,6 +231,7 @@ export default function ApiDetail() {
       {/* OVERVIEW */}
       {tab === 'overview' && (
         <>
+          {api && isHeartbeat(api) && <HeartbeatPanel key={api.id} api={api} onChanged={setApi} />}
           <article className="card card-indigo flex flex-col gap-4" style={{ padding: 24 }}>
             <header className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-semibold">Response time (ms)</h2>
@@ -299,7 +302,12 @@ export default function ApiDetail() {
       {tab === 'sla' && <SlaPanel apiId={id} />}
 
       {/* SETTINGS */}
-      {tab === 'settings' && api && <ApiOptionsPanel key={api.id} api={api} onSaved={setApi} />}
+      {tab === 'settings' && api && !isHeartbeat(api) && <ApiOptionsPanel key={api.id} api={api} onSaved={setApi} />}
+      {tab === 'settings' && api && isHeartbeat(api) && (
+        <article className="card card-indigo" style={{ padding: 24 }}>
+          <p className="text-sm muted">URL checks, expected status codes and keywords do not apply to a heartbeat monitor. Change the timing and the ping URL in the Heartbeat box on the Overview tab.</p>
+        </article>
+      )}
 
       {/* ALERTS */}
       {tab === 'alerts' && (

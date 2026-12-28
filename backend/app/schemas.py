@@ -143,5 +143,9 @@ class APIOut(BaseModel):
     ssl_checked_at: Optional[datetime] = None
     ssl_error: Optional[str] = None
     group_name: Optional[str] = None
+    check_type: str = "http"
+    grace_seconds: Optional[int] = None
+    hb_last_ping_at: Optional[datetime] = None
+    hb_last_status: Optional[str] = None
 
     model_config = {"from_attributes": True}

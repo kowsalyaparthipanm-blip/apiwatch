@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { describeTarget } from '../lib/target'
 import { Link, useParams } from 'react-router-dom'
 import Modal from '../components/Modal'
 import { getAdminUserDetail, setUserStatus, setUserQuota, getAdminUser2fa, resetAdminUser2fa } from '../lib/api'
@@ -130,7 +131,7 @@ export default function AdminUserDetail() {
                   <tr key={a.id}>
                     <td>
                       <Link to={`/apis/${a.id}`} className="font-medium text-brand-indigo hover:underline">{a.name}</Link>
-                      <p className="mono text-xs muted break-all">{a.method} {a.url}</p>
+                      <p className="mono text-xs muted break-all">{describeTarget(a)}</p>
                     </td>
                     <td><span className={`pill ${a.is_active ? 'pill-ok' : 'pill-paused'}`}>{a.is_active ? 'Active' : 'Paused'}</span></td>
                     <td className="mono text-xs">{a.interval_seconds}s</td>

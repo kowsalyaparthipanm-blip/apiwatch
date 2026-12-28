@@ -372,6 +372,12 @@ export const revokeSession = (id) => apiFetch(`/me/sessions/${id}`, { method: 'D
 export const getAdminUser2fa = (userId) => apiFetch(`/admin/users/${userId}/2fa`).then(parse)
 export const resetAdminUser2fa = (userId) => apiFetch(`/admin/users/${userId}/2fa/reset`, { method: 'POST' }).then(parse)
 
+// ---------- heartbeat (cron job) monitors ----------
+export const createHeartbeat = (data) => apiFetch('/heartbeats', jsonOpts('POST', data)).then(parse)
+export const getHeartbeatToken = (id) => apiFetch(`/heartbeats/${id}/token`).then(parse)
+export const rotateHeartbeat = (id) => apiFetch(`/heartbeats/${id}/rotate`, { method: 'POST' }).then(parse)
+export const updateHeartbeat = (id, data) => apiFetch(`/heartbeats/${id}`, jsonOpts('PATCH', data)).then(parse)
+
 // ---------- recurring maintenance ----------
 export const getSchedules = () => apiFetch('/maintenance-schedules').then(parse)
 export const createSchedule = (data) => apiFetch('/maintenance-schedules', jsonOpts('POST', data)).then(parse)

@@ -39,6 +39,12 @@ def _guard_url(url: str, user: User):
         raise HTTPException(400, f"This address is not allowed: {e}{hint}")
 
 
+def _http_only(api):
+    """Heartbeat monitors are never called by APIWatch, so URL checks, tests and SSL do not apply."""
+    if (getattr(api, "check_type", None) or "http") != "http":
+        raise HTTPException(409, "This is a heartbeat monitor. It waits for your job to ping it, so it cannot be checked from here.")
+
+
 def _merged_request(api, data: dict):
     """Applies header, body and method changes on top of what is saved.
     Returns (method, headers, body). Secret values stay on the server."""
@@ -140,6 +146,7 @@ def check_now(api_id: int, db: Session = Depends(get_db),
               user: User = Depends(get_current_user)):
     """Runs one check immediately. Owner or admin only; rate limited."""
     api = get_owned(db, api_id, user)  # 404 for someone else's API
+    _http_only(api)
     if not api.is_active:
         raise HTTPException(409, "This API is paused, so it can't be checked right now.")
     if cfg.get(db, "maintenance_enabled"):
@@ -261,6 +268,7 @@ def test_options(api_id: int, payload: APIOptions, db: Session = Depends(get_db)
     """Runs one check with the settings from the form WITHOUT saving anything,
     so a bad keyword or status code is caught before it marks the API down."""
     api = get_owned(db, api_id, user)
+    _http_only(api)
     wait = allow(f"optest:{user.id}", 10, 60)
     if wait:
         raise HTTPException(

@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import AddApiForm from '../components/AddApiForm'
+import AddHeartbeatForm from '../components/AddHeartbeatForm'
+import { describeTarget } from '../lib/target'
 import { apiFetch, getQuota } from '../lib/api'
 
 function statusOf(api, m) {
@@ -59,6 +61,8 @@ export default function UserApis() {
 
       <AddApiForm onAdded={() => { load(); loadQuota() }} />
 
+      <AddHeartbeatForm onAdded={() => { load(); loadQuota() }} />
+
       {error && <p style={{ color: 'var(--err-fg)' }}>{error}</p>}
 
       <article className="card card-pink overflow-hidden" style={{ padding: 0 }}>
@@ -81,7 +85,7 @@ export default function UserApis() {
                     <tr key={a.id}>
                       <td>
                         <Link to={`/apis/${a.id}`} className="font-medium text-brand-indigo hover:underline">{a.name}</Link>
-                        <p className="mono text-xs muted break-all">{a.method} {a.url}</p>
+                        <p className="mono text-xs muted break-all">{describeTarget(a)}</p>
                       </td>
                       <td><span className={`pill ${s.pill}`}>{s.label}</span></td>
                       <td className="mono text-xs">{a.interval_seconds}s</td>

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { describeTarget } from '../lib/target'
 import { Link } from 'react-router-dom'
 import { getQuota, getRiskSummary } from '../lib/api'
 import { loadApisWithMetrics, addApi } from '../lib/userApi'
@@ -132,7 +133,7 @@ export default function MyApis() {
                     <tr key={a.id}>
                       <td>
                         <Link to={`/apis/${a.id}`} className="font-medium text-brand-indigo hover:underline">{a.name}</Link>
-                        <div className="mono text-xs muted break-all">{a.url}</div>
+                        <div className="mono text-xs muted break-all">{describeTarget(a)}</div>
                       </td>
                       <td><span className={`pill ${STATUS[status].pill}`}>{STATUS[status].label}</span></td>
                       <td>

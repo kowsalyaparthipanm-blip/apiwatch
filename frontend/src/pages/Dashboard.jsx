@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { describeTarget } from '../lib/target'
 import { Link } from 'react-router-dom'
 import AddApiForm from '../components/AddApiForm'
 import { sslInfo } from '../lib/ssl'
@@ -59,7 +60,7 @@ function ApiCard({ api, metrics, risk, accent }) {
           <h2 className="text-lg font-semibold">{api.name}</h2>
           <span className={`pill ${s.pill}`}>{s.label}</span>
         </div>
-        <p className="mono text-xs muted break-all">{api.url}</p>
+        <p className="mono text-xs muted break-all">{describeTarget(api)}</p>
         <div className="flex flex-wrap gap-2">
           {api.group_name && <span className="pill pill-plain">{api.group_name}</span>}
           {api.is_active && <RiskBadge risk={risk} />}

@@ -122,6 +122,7 @@ def run_due_checks():
         apis = (db.query(MonitoredAPI)
                 .outerjoin(User, User.id == MonitoredAPI.user_id)
                 .filter(MonitoredAPI.is_active.is_(True),
+                        or_(MonitoredAPI.check_type.is_(None), MonitoredAPI.check_type == "http"),
                         or_(User.id.is_(None), User.is_active.is_(True)))
                 .all())
         now = time.monotonic()
