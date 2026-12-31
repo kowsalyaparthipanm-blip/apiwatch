@@ -1,5 +1,6 @@
 """Monthly SLA report as a PDF, built from the daily roll-up table (maintenance already excluded)."""
 import io
+import logging
 from datetime import date, datetime, timedelta, timezone
 from xml.sax.saxutils import escape
 
@@ -9,11 +10,13 @@ from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from pydantic import BaseModel
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from .. import emailer
 from ..auth import get_current_user
-from ..database import get_db
+from ..database import SessionLocal, get_db
 from ..models import DailyRollup, Incident, MonitoredAPI, User
 from ..ratelimit import allow
 
@@ -41,7 +44,12 @@ def report(month: str = Query(pattern=r"^20[0-9]{2}-(0[1-9]|1[0-2])$"),
     end = (first + timedelta(days=32)).replace(day=1)
     if first > datetime.now(timezone.utc).date():
         raise HTTPException(400, "That month has not started yet")
+    return Response(build_pdf(db, user, first), media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="sla-{month}.pdf"'})
 
+
+def build_pdf(db: Session, user: User, first: date) -> bytes:
+    end = (first + timedelta(days=32)).replace(day=1)
     apis = db.query(MonitoredAPI).filter(MonitoredAPI.user_id == user.id).order_by(MonitoredAPI.id).all()
     ids = [a.id for a in apis]
     sums = {r.api_id: r for r in db.query(
@@ -84,5 +92,45 @@ def report(month: str = Query(pattern=r"^20[0-9]{2}-(0[1-9]|1[0-2])$"),
         story.append(Paragraph(f"Only the first {MAX_INCIDENTS} incidents are listed.", css["BodyText"]))
     out = io.BytesIO()
     SimpleDocTemplate(out, pagesize=A4, leftMargin=50, rightMargin=50).build(story)
-    return Response(out.getvalue(), media_type="application/pdf",
-                    headers={"Content-Disposition": f'attachment; filename="sla-{month}.pdf"'})
+    return out.getvalue()
+
+
+class EmailPref(BaseModel):
+    enabled: bool
+
+
+@router.get("/email")
+def get_pref(user: User = Depends(get_current_user)):
+    return {"enabled": bool(user.sla_email)}
+
+
+@router.put("/email")
+def set_pref(payload: EmailPref, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    user.sla_email = payload.enabled
+    db.commit()
+    return {"enabled": payload.enabled}
+
+
+def run_monthly_reports():
+    """Sends last month's report once, during the first three days of a month (UTC)."""
+    today = datetime.now(timezone.utc).date()
+    if today.day > 3 or not emailer.configured():
+        return
+    first = (today.replace(day=1) - timedelta(days=1)).replace(day=1)
+    month = f"{first:%Y-%m}"
+    db = SessionLocal()
+    try:
+        users = db.query(User).filter(User.sla_email.is_(True), User.is_active.is_(True),
+                                      (User.sla_email_month.is_(None)) | (User.sla_email_month != month)).all()
+        for user in users:
+            try:
+                pdf = build_pdf(db, user, first)
+                user.sla_email_month = month      # marked first, so a report is never sent twice
+                db.commit()
+                emailer._send(user.email, f"[APIWatch] SLA report {first:%B %Y}",
+                              "Your monthly SLA report is attached.", pdf=(f"sla-{month}.pdf", pdf))
+            except Exception:
+                db.rollback()
+                logging.getLogger("apiwatch.sla").exception("Monthly report failed")
+    finally:
+        db.close()

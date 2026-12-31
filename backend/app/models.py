@@ -53,6 +53,8 @@ class User(Base):
     status_slug = Column(String, unique=True, index=True, nullable=True)
     status_title = Column(String, nullable=True)
     status_footer = Column(String(200), nullable=True)
+    sla_email = Column(Boolean, nullable=True)
+    sla_email_month = Column(String(7), nullable=True)
     status_days = Column(Integer, nullable=True)
     status_logo = deferred(Column(LargeBinary, nullable=True))
     status_logo_type = Column(String(20), nullable=True)

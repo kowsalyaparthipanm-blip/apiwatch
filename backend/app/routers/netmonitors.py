@@ -25,12 +25,7 @@ class NetIn(BaseModel):
     interval_seconds: int = Field(default=60, ge=30, le=86400)
 
 
-@router.post("", status_code=201)
-def create(payload: NetIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    if user.role != "admin":
-        used = db.query(MonitoredAPI).filter(MonitoredAPI.user_id == user.id).count()
-        if used >= user.api_quota:
-            raise HTTPException(403, f"API limit reached ({user.api_quota}). Contact the admin to raise it.")
+def _target(payload, user):
     host = payload.host.strip().lower().rstrip(".")
     if not re.fullmatch(r"[a-z0-9_]([a-z0-9_.-]*[a-z0-9_])?", host):
         raise HTTPException(400, "Enter a host name or IPv4 address, without http://")
@@ -49,9 +44,37 @@ def create(payload: NetIn, db: Session = Depends(get_db), user: User = Depends(g
     except BlockedTarget as e:
         raise HTTPException(400, f"This address is not allowed: {e}")
     url = f"tcp://{host}:{payload.port}" if payload.kind == "tcp" else f"dns://{host}"
+    return url, (expected or None) if payload.kind == "dns" else None
+
+
+class NetEdit(NetIn):
+    timeout_seconds: Optional[int] = Field(default=None, ge=1, le=30)
+    sla_target: Optional[float] = Field(default=None, ge=90, lt=100)
+
+
+@router.put("/{api_id}")
+def edit(api_id: int, payload: NetEdit, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    api = db.get(MonitoredAPI, api_id)
+    if not api or api.user_id != user.id or api.check_type != payload.kind:
+        raise HTTPException(404, "Monitor not found")
+    api.url, api.keyword = _target(payload, user)
+    api.name, api.interval_seconds = payload.name.strip(), payload.interval_seconds
+    api.timeout_seconds, api.sla_target = payload.timeout_seconds, payload.sla_target
+    log_action(db, user.email, "API_ENDPOINT_UPDATED", api.name)
+    db.commit()
+    return {"id": api.id}
+
+
+@router.post("", status_code=201)
+def create(payload: NetIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    if user.role != "admin":
+        used = db.query(MonitoredAPI).filter(MonitoredAPI.user_id == user.id).count()
+        if used >= user.api_quota:
+            raise HTTPException(403, f"API limit reached ({user.api_quota}). Contact the admin to raise it.")
+    url, expected = _target(payload, user)
     api = MonitoredAPI(name=payload.name.strip(), url=url, method="GET", headers={}, user_id=user.id,
                        check_type=payload.kind, interval_seconds=payload.interval_seconds,
-                       keyword=(expected or None) if payload.kind == "dns" else None)
+                       keyword=expected)
     db.add(api)
     log_action(db, user.email, "API_ENDPOINT_CREATED", api.name)
     db.commit()

@@ -127,6 +127,8 @@ async def lifespan(app: FastAPI):
                 # advanced check settings, SLA goal, public status page, user webhook
                 "ALTER TABLE monitored_apis ADD COLUMN IF NOT EXISTS expected_status INTEGER",
                 "ALTER TABLE monitored_apis ADD COLUMN IF NOT EXISTS keyword VARCHAR",
+                "ALTER TABLE users ADD COLUMN IF NOT EXISTS sla_email BOOLEAN",
+                "ALTER TABLE users ADD COLUMN IF NOT EXISTS sla_email_month VARCHAR(7)",
                 "ALTER TABLE users ADD COLUMN IF NOT EXISTS status_footer VARCHAR(200)",
                 "ALTER TABLE users ADD COLUMN IF NOT EXISTS status_days INTEGER",
                 "ALTER TABLE users ADD COLUMN IF NOT EXISTS status_logo BYTEA",
@@ -269,6 +271,12 @@ async def lifespan(app: FastAPI):
                 "interval",
                 {"hours": 1},
                 "domain_expiry",
+            ),
+            (
+                sla_report.run_monthly_reports,
+                "interval",
+                {"hours": 6},
+                "monthly_sla_email",
             ),
         ]
 

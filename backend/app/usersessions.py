@@ -39,12 +39,21 @@ def ua_label(ua) -> str:
     return f"{browser} on {os_name}"
 
 
+from .emailer import send_email
+
+
 def start_session(db: Session, user: User, request=None, ip=None) -> str:
     """Creates a session row and returns its id (the `sid` claim). The caller commits."""
     sid = secrets.token_urlsafe(16)
     ua = None
     if request is not None:
         ua = (request.headers.get("user-agent") or "")[:200] or None
+    known = [r[0] for r in db.query(UserSession.user_agent).filter(UserSession.user_id == user.id)]
+    # compare "Browser on OS", so a browser update is not reported as a new device
+    if ua and known and ua_label(ua) not in {ua_label(k) for k in known if k}:
+        send_email(user.email, "[APIWatch] New login from a new device",
+                   f"Device: {ua_label(ua)}\nIP: {ip or 'unknown'}\n\nIf this was not you, change your password "
+                   "and log out all devices from your profile. Also revoke any API tokens.")
     db.add(UserSession(sid=sid, user_id=user.id, tv=user.token_version or 0, ip=(ip or None), user_agent=ua))
     db.flush()
     # keep the table small: drop everything except the newest KEEP_PER_USER rows of this user

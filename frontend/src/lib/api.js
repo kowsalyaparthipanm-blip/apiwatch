@@ -435,3 +435,7 @@ export const subscriptionAction = (body) => publicPost('/public/subscription', b
 export const listDomains = () => apiFetch('/me/domains').then(parse)
 export const addDomain = (domain) => postLimited('/me/domains', { domain })
 export const removeDomain = (id) => apiFetch(`/me/domains/${id}`, { method: 'DELETE' }).then(parse)
+
+export const updateNetworkMonitor = (id, body) => apiFetch(`/network-monitors/${id}`, jsonOpts('PUT', body)).then(parse)
+export const getSlaEmail = () => apiFetch('/me/sla-report/email').then(parse)
+export const setSlaEmail = (enabled) => apiFetch('/me/sla-report/email', jsonOpts('PUT', { enabled })).then(parse)

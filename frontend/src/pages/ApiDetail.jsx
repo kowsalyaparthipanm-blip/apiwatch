@@ -9,6 +9,7 @@ import {
 import PerformanceAnalysis from '../components/PerformanceAnalysis'
 import SlaPanel from '../components/SlaPanel'
 import { sslInfo } from '../lib/ssl'
+import NetworkSettings from '../components/NetworkSettings'
 import ApiOptionsPanel from '../components/ApiOptionsPanel'
 import RiskPanel from '../components/RiskPanel'
 import ForecastPanel from '../components/ForecastPanel'
@@ -302,7 +303,8 @@ export default function ApiDetail() {
       {tab === 'sla' && <SlaPanel apiId={id} />}
 
       {/* SETTINGS */}
-      {tab === 'settings' && api && !isHeartbeat(api) && <ApiOptionsPanel key={api.id} api={api} onSaved={setApi} />}
+      {tab === 'settings' && api && ['tcp', 'dns'].includes(api.check_type) && <NetworkSettings key={api.id} api={api} />}
+      {tab === 'settings' && api && !isHeartbeat(api) && !['tcp', 'dns'].includes(api.check_type) && <ApiOptionsPanel key={api.id} api={api} onSaved={setApi} />}
       {tab === 'settings' && api && isHeartbeat(api) && (
         <article className="card card-indigo" style={{ padding: 24 }}>
           <p className="text-sm muted">URL checks, expected status codes and keywords do not apply to a heartbeat monitor. Change the timing and the ping URL in the Heartbeat box on the Overview tab.</p>

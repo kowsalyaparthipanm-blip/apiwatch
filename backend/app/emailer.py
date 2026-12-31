@@ -12,7 +12,7 @@ def configured() -> bool:
     return bool(os.getenv("SMTP_HOST"))
 
 
-def _send(to: str, subject: str, body: str):
+def _send(to: str, subject: str, body: str, pdf=None):
     host = os.getenv("SMTP_HOST")
     if not host:
         log.warning("SMTP not configured, skipping email to %s", to)
@@ -22,6 +22,8 @@ def _send(to: str, subject: str, body: str):
     msg["To"] = to
     msg["Subject"] = subject
     msg.set_content(body)
+    if pdf:        # (file name, bytes)
+        msg.add_attachment(pdf[1], maintype="application", subtype="pdf", filename=pdf[0])
     try:
         with smtplib.SMTP(host, int(os.getenv("SMTP_PORT", 587)), timeout=15) as s:
             s.starttls()
