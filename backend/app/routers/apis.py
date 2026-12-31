@@ -42,7 +42,7 @@ def _guard_url(url: str, user: User):
 def _http_only(api):
     """Heartbeat monitors are never called by APIWatch, so URL checks, tests and SSL do not apply."""
     if (getattr(api, "check_type", None) or "http") != "http":
-        raise HTTPException(409, "This is a heartbeat monitor. It waits for your job to ping it, so it cannot be checked from here.")
+        raise HTTPException(409, "This setting applies to HTTP monitors only. It cannot be used here.")
 
 
 def _merged_request(api, data: dict):
@@ -146,7 +146,8 @@ def check_now(api_id: int, db: Session = Depends(get_db),
               user: User = Depends(get_current_user)):
     """Runs one check immediately. Owner or admin only; rate limited."""
     api = get_owned(db, api_id, user)  # 404 for someone else's API
-    _http_only(api)
+    if api.check_type not in ("tcp", "dns"):
+        _http_only(api)
     if not api.is_active:
         raise HTTPException(409, "This API is paused, so it can't be checked right now.")
     if cfg.get(db, "maintenance_enabled"):
@@ -243,6 +244,8 @@ def update_options(api_id: int, payload: APIOptions, db: Session = Depends(get_d
         data["keyword"] = (data["keyword"] or "").strip() or None
     if "group_name" in data:
         data["group_name"] = (data["group_name"] or "").strip() or None
+    if "assertions" in data:
+        data["assertions"] = data["assertions"] or None
     for key in ("is_public", "ssl_monitor"):      # these two cannot be null
         if key in data and data[key] is None:
             data.pop(key)
@@ -283,6 +286,7 @@ def test_options(api_id: int, payload: APIOptions, db: Session = Depends(get_db)
         timeout_seconds=data.get("timeout_seconds", api.timeout_seconds),
         expected_status=data.get("expected_status", api.expected_status),
         keyword=(data.get("keyword", api.keyword) or None),
+        assertions=data.get("assertions", api.assertions),
     )
     r = check_one(probe)
     return {

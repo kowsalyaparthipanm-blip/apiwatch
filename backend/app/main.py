@@ -9,6 +9,15 @@ from sqlalchemy import text
 
 from .database import engine, Base
 from . import models
+from .routers import tokens
+from .routers import netmonitors
+from .routers import status_branding
+from .routers import sla_report
+from .routers import team
+from .routers import subscribers
+from .routers import domains
+from .routers import account as account_routes
+from .routers import channels as channel_routes
 from .routers import (
     apis,
     metrics,
@@ -118,6 +127,13 @@ async def lifespan(app: FastAPI):
                 # advanced check settings, SLA goal, public status page, user webhook
                 "ALTER TABLE monitored_apis ADD COLUMN IF NOT EXISTS expected_status INTEGER",
                 "ALTER TABLE monitored_apis ADD COLUMN IF NOT EXISTS keyword VARCHAR",
+                "ALTER TABLE users ADD COLUMN IF NOT EXISTS status_footer VARCHAR(200)",
+                "ALTER TABLE users ADD COLUMN IF NOT EXISTS status_days INTEGER",
+                "ALTER TABLE users ADD COLUMN IF NOT EXISTS status_logo BYTEA",
+                "ALTER TABLE users ADD COLUMN IF NOT EXISTS status_logo_type VARCHAR(20)",
+                "ALTER TABLE monitored_apis ADD COLUMN IF NOT EXISTS public_description VARCHAR(200)",
+                "ALTER TABLE users ADD COLUMN IF NOT EXISTS deletion_at TIMESTAMPTZ",
+                "ALTER TABLE monitored_apis ADD COLUMN IF NOT EXISTS assertions JSON",
                 "ALTER TABLE monitored_apis ADD COLUMN IF NOT EXISTS timeout_seconds INTEGER",
                 "ALTER TABLE monitored_apis ADD COLUMN IF NOT EXISTS sla_target DOUBLE PRECISION",
                 "ALTER TABLE monitored_apis ADD COLUMN IF NOT EXISTS is_public BOOLEAN NOT NULL DEFAULT FALSE",
@@ -236,6 +252,24 @@ async def lifespan(app: FastAPI):
                  "misfire_grace_time": 10800},
                 "weekly_summary",
             ),
+            (
+                account_routes.run_account_deletions,
+                "interval",
+                {"hours": 1},
+                "account_deletion",
+            ),
+            (
+                subscribers.run_subscriber_notices,
+                "interval",
+                {"minutes": 1},
+                "subscriber_notices",
+            ),
+            (
+                domains.run_domain_checks,
+                "interval",
+                {"hours": 1},
+                "domain_expiry",
+            ),
         ]
 
         for job_func, trigger, options, job_id in jobs:
@@ -299,6 +333,17 @@ app.add_middleware(
 
 app.include_router(auth.router)
 app.include_router(apis.router)
+app.include_router(tokens.manage)
+app.include_router(tokens.v1)
+app.include_router(channel_routes.router)
+app.include_router(account_routes.router)
+app.include_router(netmonitors.router)
+app.include_router(status_branding.router)
+app.include_router(status_branding.public)
+app.include_router(sla_report.router)
+app.include_router(team.router)
+app.include_router(subscribers.router)
+app.include_router(domains.router)
 app.include_router(metrics.router)
 app.include_router(metrics.summary_router)
 app.include_router(admin.router)

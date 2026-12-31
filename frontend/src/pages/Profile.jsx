@@ -5,6 +5,12 @@ import EmailPrefsCard from '../components/EmailPrefsCard'
 import QuietHoursCard from '../components/QuietHoursCard'
 import SecurityCard from '../components/SecurityCard'
 import SessionsCard from '../components/SessionsCard'
+import ApiTokensCard from '../components/ApiTokensCard'
+import ChannelsCard from '../components/ChannelsCard'
+import AccountCard from '../components/AccountCard'
+import SlaReportCard from '../components/SlaReportCard'
+import TeamCard from '../components/TeamCard'
+import DomainsCard from '../components/DomainsCard'
 
 function Msg({ m }) {
   if (!m) return null
@@ -137,6 +143,18 @@ export default function Profile() {
       <SecurityCard />
 
       <SessionsCard />
+
+      <ApiTokensCard />
+
+      <ChannelsCard />
+
+      <DomainsCard />
+
+      <TeamCard />
+
+      <SlaReportCard />
+
+      <AccountCard />
     </div>
   )
 }

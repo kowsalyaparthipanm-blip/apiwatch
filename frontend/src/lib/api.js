@@ -387,3 +387,51 @@ export const deleteSchedule = (id) => apiFetch(`/maintenance-schedules/${id}`, {
 // ---------- onboarding ----------
 export const getOnboarding = () => apiFetch('/me/onboarding').then(parse)
 export const dismissOnboarding = () => apiFetch('/me/onboarding/dismiss', { method: 'POST' }).then(parse)
+
+// ---------- API tokens ----------
+export const listApiTokens = () => apiFetch('/me/tokens').then(parse)
+export const createApiToken = (body) => postLimited('/me/tokens', body)
+export const revokeApiToken = (id) => apiFetch(`/me/tokens/${id}`, { method: 'DELETE' }).then(parse)
+
+// ---------- Alert channels ----------
+export const listChannels = () => apiFetch('/me/channels').then(parse)
+export const addChannel = (body) => postLimited('/me/channels', body)
+export const toggleChannel = (id, enabled) => apiFetch(`/me/channels/${id}`, jsonOpts('PATCH', { enabled })).then(parse)
+export const removeChannel = (id) => apiFetch(`/me/channels/${id}`, { method: 'DELETE' }).then(parse)
+export const testChannel = (id) => postLimited(`/me/channels/${id}/test`)
+
+// ---------- Account ----------
+export const getAccount = () => apiFetch('/me/account').then(parse)
+export const exportMyData = () => apiFetch('/me/account/export')
+export const requestDeletion = (body) => postLimited('/me/account/delete', body)
+export const cancelDeletion = () => postLimited('/me/account/delete/cancel')
+
+export const createNetworkMonitor = (body) => postLimited('/network-monitors', body)
+
+export const getBranding = () => apiFetch('/status-page/me/branding').then(parse)
+export const saveBranding = (body) => apiFetch('/status-page/me/branding', jsonOpts('PUT', body)).then(parse)
+export const uploadLogo = (file) => apiFetch('/status-page/me/logo', { method: 'PUT', body: file, headers: { 'Content-Type': 'application/octet-stream' } }).then(parse)
+export const removeLogo = () => apiFetch('/status-page/me/logo', { method: 'DELETE' }).then(parse)
+
+export const getSlaPdf = (month) => apiFetch(`/me/sla-report?month=${encodeURIComponent(month)}`)
+
+// ---------- Team ----------
+export const getTeam = () => apiFetch('/me/team').then(parse)
+export const inviteMember = (email) => postLimited('/me/team', { email })
+export const acceptInvite = (token) => postLimited('/me/team/accept', { token })
+export const removeMember = (id) => apiFetch(`/me/team/${id}`, { method: 'DELETE' }).then(parse)
+export const getSharedMonitors = (ownerId) => apiFetch(`/me/team/shared/${ownerId}`).then(parse)
+
+// ---------- Status page subscribers (no login) ----------
+const publicPost = async (path, body) => {
+  const res = await fetch(`${BASE}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Please check the email address and try again.')
+  return data
+}
+export const subscribeStatus = (slug, email) => publicPost(`/public/status/${encodeURIComponent(slug)}/subscribe`, { email })
+export const subscriptionAction = (body) => publicPost('/public/subscription', body)
+
+export const listDomains = () => apiFetch('/me/domains').then(parse)
+export const addDomain = (domain) => postLimited('/me/domains', { domain })
+export const removeDomain = (id) => apiFetch(`/me/domains/${id}`, { method: 'DELETE' }).then(parse)

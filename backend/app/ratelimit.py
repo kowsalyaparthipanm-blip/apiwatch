@@ -61,3 +61,24 @@ def allow(key: str, limit: int, window: int) -> Optional[int]:
             return max(1, int(hits[0] + window - now) + 1)
         hits.append(now)
         return None
+
+
+def peek(key: str, limit: int, window: int) -> Optional[int]:
+    """Like allow(), but does not record a hit. None = there is room, else seconds until there is."""
+    now = time.monotonic()
+    with _lock:
+        hits = _buckets.get(key)
+        if not hits:
+            return None
+        while hits and now - hits[0] > window:
+            hits.popleft()
+        if len(hits) >= limit:
+            return max(1, int(hits[0] + window - now) + 1)
+        return None
+
+
+def hit(key: str, window: int) -> None:
+    """Records one event for `key` (use with peek() to count only failures, e.g. wrong passwords)."""
+    now = time.monotonic()
+    with _lock:
+        _buckets.setdefault(key, deque()).append(now)

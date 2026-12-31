@@ -10,3 +10,4 @@ bcrypt
 cryptography
 tzdata
 segno
+reportlab

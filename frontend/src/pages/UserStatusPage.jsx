@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { API_BASE, getStatusPage, updateStatusPage, rotateStatusPage, updateApiOptions } from '../lib/api'
+import StatusBranding from '../components/StatusBranding'
 
 export default function UserStatusPage() {
   const [page, setPage] = useState(null)   // { enabled, slug, title, apis: [...] }
@@ -162,6 +163,8 @@ export default function UserStatusPage() {
           <p className="text-xs muted">{shown} service{shown > 1 ? 's' : ''} ticked. Turn the page on to publish.</p>
         )}
       </section>
+
+      {page.enabled && <StatusBranding publicKey={page.apis.filter((a) => a.is_public).map((a) => a.id).join()} />}
 
       {page.enabled && page.apis.some((a) => a.is_public) && (
         <section className="card card-pink flex flex-col gap-3" style={{ padding: 24 }}>

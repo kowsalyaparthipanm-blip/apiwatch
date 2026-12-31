@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlparse
 
 import httpx
+from sqlalchemy.orm import object_session
 
 log = logging.getLogger("apiwatch.userwebhook")
 
@@ -85,6 +86,7 @@ def send(url: str, text: str):
 
 def notify_user(user, text: str):
     """Fire-and-forget, so the checker loop never waits on Slack or Discord."""
+    _notify_channels(user, text)
     url = getattr(user, "notify_webhook_url", None)
     if not url:
         return
@@ -92,3 +94,19 @@ def notify_user(user, text: str):
         _pool.submit(send, url, text)
     except Exception:
         log.exception("User webhook queue failed")
+
+
+def _notify_channels(user, text: str):
+    """Teams, Telegram and generic webhook channels. Never breaks the caller."""
+    from .channels import deliver
+    from .models import NotificationChannel
+    try:
+        db = object_session(user)
+        if db is None:
+            return
+        rows = db.query(NotificationChannel.id).filter(
+            NotificationChannel.user_id == user.id, NotificationChannel.enabled.is_(True))
+        for (cid,) in rows.all():
+            _pool.submit(deliver, cid, text)
+    except Exception:
+        log.exception("Channel queue failed")

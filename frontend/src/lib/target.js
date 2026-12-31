@@ -10,6 +10,7 @@ export function everyLabel(sec) {
 }
 
 export function describeTarget(a) {
+  if (a?.check_type === 'tcp' || a?.check_type === 'dns') return a.url
   if (!isHeartbeat(a)) return `${a.method || 'GET'} ${a.url}`
   return `Heartbeat: expects a ping every ${everyLabel(a.interval_seconds)}`
 }

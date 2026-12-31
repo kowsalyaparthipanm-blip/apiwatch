@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import HeaderRows from './HeaderRows'
+import AssertionRules, { ruleRows } from './AssertionRules'
 import { updateApiOptions, testApiOptions, checkSsl, getApiOne, prettyError } from '../lib/api'
 import { sslInfo } from '../lib/ssl'
 
@@ -10,6 +11,7 @@ const fromApi = (a) => ({
   sla_target: String(a.sla_target ?? 99.9),
   expected_status: a.expected_status ?? '',
   keyword: a.keyword ?? '',
+  assertions: ruleRows(a.assertions),
   timeout_seconds: a.timeout_seconds ?? '',
 })
 
@@ -24,8 +26,11 @@ function checkPayload(f) {
     return { error: 'Timeout must be a whole number from 1 to 30 seconds, or empty.' }
   }
   if (f.keyword.length > 200) return { error: 'Keyword must be at most 200 characters.' }
+  const rules = f.assertions.filter((r) => r.path.trim() || r.value.trim())
+  if (rules.some((r) => !r.path.trim().startsWith('$'))) return { error: 'Every JSON rule needs a path that starts with $.' }
   return {
     payload: {
+      assertions: rules.map((r) => ({ path: r.path.trim(), op: r.op, value: r.op === 'exists' ? null : r.value })),
       expected_status: status === '' ? null : Number(status),
       keyword: f.keyword.trim() || null,
       timeout_seconds: timeout === '' ? null : Number(timeout),
@@ -245,6 +250,8 @@ export default function ApiOptionsPanel({ api, onSaved }) {
             <span className="text-xs muted">1 to 30. Slower answers count as Down.</span>
           </label>
         </div>
+
+        <AssertionRules rows={form.assertions} onChange={(assertions) => setForm({ ...form, assertions })} />
 
         <div className="banner banner-warn">
           <span className="material-symbols-outlined" style={{ fontSize: 20 }}>info</span>

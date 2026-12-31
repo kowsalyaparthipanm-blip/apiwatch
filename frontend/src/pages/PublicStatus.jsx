@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
-import { getPublicStatus } from '../lib/api'
+import { API_BASE, getPublicStatus } from '../lib/api'
 import ThemeToggle from '../components/ThemeToggle'
+import SubscribeBox from '../components/SubscribeBox'
 
 const OVERALL = {
   operational: { label: 'All systems operational', pill: 'pill-ok' },
@@ -86,6 +87,10 @@ export default function PublicStatus() {
   return shell(
     <>
       <header className="flex flex-col gap-3">
+        {data.has_logo && (
+          <img src={`${API_BASE}/public/status/${encodeURIComponent(slug)}/logo`} alt=""
+            className="self-start" style={{ maxHeight: 64, maxWidth: 240 }} />
+        )}
         <h1 className="text-3xl font-bold tracking-tight">{data.title}</h1>
         <div className="card card-indigo flex items-center justify-between gap-3" style={{ padding: 16 }}>
           <span className="font-semibold">{overall.label}</span>
@@ -107,7 +112,8 @@ export default function PublicStatus() {
                   <h2 className="font-semibold">{s.name}</h2>
                   <span className={`pill ${st.pill}`}>{st.label}</span>
                 </div>
-                <div className="flex gap-0.75" role="img"
+                {s.description && <p className="text-sm muted">{s.description}</p>}
+                <div className="flex gap-0.5" role="img"
                   aria-label={`Daily uptime for the last ${s.days.length} days`}>
                   {s.days.map((d) => (
                     <div key={d.date} className="flex-1 rounded-sm" style={{ height: 28, background: barColor(d.uptime) }}
@@ -172,9 +178,12 @@ export default function PublicStatus() {
         )}
       </section>
 
+      <SubscribeBox slug={slug} />
+
       <p className="text-xs muted text-center">
         Last updated {when(data.updated_at)}. This page refreshes every minute.
       </p>
+      {data.footer && <p className="text-sm muted text-center">{data.footer}</p>}
     </>
   )
 }

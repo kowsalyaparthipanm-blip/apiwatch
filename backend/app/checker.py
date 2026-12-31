@@ -9,6 +9,8 @@ from . import settings_store as cfg
 from .database import SessionLocal
 from .models import MonitoredAPI, CheckResult, User
 from .alert_engine import evaluate_rules
+from . import netchecks
+from .assertions import evaluate as check_assertions
 from .maint import active_scope, in_maintenance
 from .netguard import BlockedTarget, Unresolvable, ensure_host_allowed
 from .secrets_box import SecretError, get_request
@@ -51,6 +53,10 @@ def check_one(api) -> CheckResult:
     timeout = float(getattr(api, "timeout_seconds", None) or DEFAULT_TIMEOUT)
     expected = getattr(api, "expected_status", None)
     keyword = (getattr(api, "keyword", None) or "").strip()
+    if getattr(api, "check_type", None) in ("tcp", "dns"):
+        error = netchecks.run(api, timeout)
+        return CheckResult(api_id=api.id, success=error is None, error_message=error,
+                           response_time_ms=round((time.perf_counter() - start) * 1000, 2))
     try:
         headers, body = get_request(api)
         headers = dict(headers)
@@ -70,6 +76,10 @@ def check_one(api) -> CheckResult:
         elif keyword and keyword.lower() not in resp.text.lower():
             success = False
             error = f'Keyword not found: "{keyword[:40]}"'
+        if success and getattr(api, "assertions", None):
+            # HEAD answers have no body, so the rules would always fail there
+            error = check_assertions(api.assertions, resp.content) if method != "HEAD" else None
+            success = error is None
     except BlockedTarget as e:
         error = f"Blocked: {e}"
     except SecretError:
@@ -122,7 +132,7 @@ def run_due_checks():
         apis = (db.query(MonitoredAPI)
                 .outerjoin(User, User.id == MonitoredAPI.user_id)
                 .filter(MonitoredAPI.is_active.is_(True),
-                        or_(MonitoredAPI.check_type.is_(None), MonitoredAPI.check_type == "http"),
+                        or_(MonitoredAPI.check_type.is_(None), MonitoredAPI.check_type.in_(["http", "tcp", "dns"])),
                         or_(User.id.is_(None), User.is_active.is_(True)))
                 .all())
         now = time.monotonic()

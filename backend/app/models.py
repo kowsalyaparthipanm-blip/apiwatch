@@ -1,3 +1,5 @@
+from sqlalchemy import LargeBinary
+from sqlalchemy.orm import deferred
 from datetime import datetime, timezone
 from sqlalchemy import (
     Column, Integer, String, Boolean, Float, DateTime, ForeignKey, JSON, Text, Date,
@@ -30,6 +32,7 @@ class User(Base):
     notifications_seen_at = Column(DateTime(timezone=True), nullable=True)
     # last successful login (shown on the admin Users page)
     last_login_at = Column(DateTime(timezone=True), nullable=True)
+    deletion_at = Column(DateTime(timezone=True), nullable=True)   # account is deleted after this time
     # bumped by "force logout": every token issued before the bump stops working
     token_version = Column(Integer, nullable=False, default=0, server_default="0")
     # public status page: the page exists only while status_slug is set
@@ -49,6 +52,10 @@ class User(Base):
     last_summary_at = Column(DateTime(timezone=True), nullable=True)
     status_slug = Column(String, unique=True, index=True, nullable=True)
     status_title = Column(String, nullable=True)
+    status_footer = Column(String(200), nullable=True)
+    status_days = Column(Integer, nullable=True)
+    status_logo = deferred(Column(LargeBinary, nullable=True))
+    status_logo_type = Column(String(20), nullable=True)
     # Slack / Discord webhook that receives this user's incident alerts
     notify_webhook_url = Column(String, nullable=True)
 
@@ -76,9 +83,11 @@ class MonitoredAPI(Base):
     # advanced check settings (NULL = old behaviour: any 2xx/3xx is up, 10s timeout)
     expected_status = Column(Integer, nullable=True)
     keyword = Column(String, nullable=True)          # text the response body must contain
+    assertions = Column(JSON(none_as_null=True), nullable=True)   # JSON path rules, all must pass
     timeout_seconds = Column(Integer, nullable=True)
     # SLA goal in percent (NULL = 99.9)
     sla_target = Column(Float, nullable=True)
+    public_description = Column(String(200), nullable=True)
     # shown on the owner's public status page (opt-in)
     is_public = Column(Boolean, nullable=False, default=False, server_default="false")
     # custom request: headers and body are stored encrypted (see secrets_box.py).
@@ -295,3 +304,66 @@ class DailyRollup(Base):
     incidents = Column(Integer, nullable=False, default=0, server_default="0")             # started that day
     maintenance_minutes = Column(Integer, nullable=False, default=0, server_default="0")   # excluded from the counts
     computed_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class ApiToken(Base):
+    """CI/CD token. Only the SHA-256 hash is stored."""
+    __tablename__ = "api_tokens"
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    name = Column(String, nullable=False)
+    prefix = Column(String(8), nullable=False)
+    token_hash = Column(String(64), unique=True, nullable=False)
+    scopes = Column(String, nullable=False)
+    expires_at = Column(DateTime(timezone=True), nullable=True)
+    last_used_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class NotificationChannel(Base):
+    __tablename__ = "notification_channels"
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    kind = Column(String(10), nullable=False)
+    config_enc = Column(Text, nullable=False)
+    enabled = Column(Boolean, nullable=False, default=True)
+    last_error = Column(String, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class TeamMember(Base):
+    """A read-only viewer of another user's monitors."""
+    __tablename__ = "team_members"
+    id = Column(Integer, primary_key=True)
+    owner_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    member_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=True)
+    email = Column(String(200), nullable=False)
+    token_hash = Column(String(64), unique=True, nullable=True)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+
+
+class Subscriber(Base):
+    __tablename__ = "status_subscribers"
+    id = Column(Integer, primary_key=True)
+    owner_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    email = Column(String(200), nullable=False)
+    requested_at = Column(DateTime(timezone=True), nullable=False)
+    confirmed_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class SentNotice(Base):
+    """Which events were already mailed to a page's subscribers."""
+    __tablename__ = "status_sent_notices"
+    owner_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    key = Column(String(40), primary_key=True)
+
+
+class DomainWatch(Base):
+    __tablename__ = "domain_watches"
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    domain = Column(String(253), nullable=False)
+    expires_at = Column(DateTime(timezone=True), nullable=True)
+    checked_at = Column(DateTime(timezone=True), nullable=True)
+    warned_days = Column(Integer, nullable=True)
+    error = Column(String, nullable=True)

@@ -3,6 +3,8 @@ from typing import List, Literal, Optional
 from datetime import datetime
 from pydantic import BaseModel, HttpUrl, Field, field_validator
 
+from .assertions import MAX_RULES, clean_rule
+
 Method = Literal["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]
 
 MAX_HEADERS = 20
@@ -85,12 +87,21 @@ class APIUpdate(BaseModel):
         return v.upper() if isinstance(v, str) else v
 
 
+class Assertion(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    path: str = Field(max_length=100)
+    op: str = Field(max_length=10)
+    value: str | int | float | bool | None = None
+
+
 class APIOptions(BaseModel):
     """Owner-editable options. Send only the fields you want to change; null clears one."""
     model_config = {"extra": "forbid"}
 
     expected_status: Optional[int] = Field(default=None, ge=100, le=599)
     keyword: Optional[str] = Field(default=None, max_length=200)
+    assertions: Optional[List[Assertion]] = Field(default=None, max_length=MAX_RULES)
     timeout_seconds: Optional[int] = Field(default=None, ge=1, le=30)
     sla_target: Optional[float] = Field(default=None, ge=90, lt=100)
     is_public: Optional[bool] = None
@@ -107,6 +118,12 @@ class APIOptions(BaseModel):
     @classmethod
     def _upper(cls, v):
         return v.upper() if isinstance(v, str) else v
+
+    @field_validator("assertions")
+    @classmethod
+    def _rules(cls, v):
+        # checked and typed here, stored as plain dicts
+        return None if v is None else [Assertion(**clean_rule(a.path, a.op, a.value)) for a in v]
 
     @field_validator("headers_set")
     @classmethod
@@ -135,6 +152,7 @@ class APIOut(BaseModel):
     created_at: datetime
     expected_status: Optional[int] = None
     keyword: Optional[str] = None
+    assertions: Optional[List[dict]] = None
     timeout_seconds: Optional[int] = None
     sla_target: Optional[float] = None
     is_public: bool = False
