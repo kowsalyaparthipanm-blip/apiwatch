@@ -66,6 +66,9 @@ def _post(url: str, content: bytes, headers: dict, pin: bool):
 def send(kind: str, config: dict, text: str):
     """Returns (ok, short_error). Never raises."""
     try:
+        if kind in ("slack", "discord"):
+            from .userwebhook import send as send_chat      # same strict host allow-list as before
+            return send_chat(config["url"], text)
         headers = {"Content-Type": "application/json"}
         if kind == "telegram":
             url = f"https://api.telegram.org/bot{config['bot_token']}/sendMessage"

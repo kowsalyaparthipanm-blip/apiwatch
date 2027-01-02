@@ -21,7 +21,8 @@ class NetIn(BaseModel):
     kind: Literal["tcp", "dns"]
     host: str = Field(min_length=1, max_length=253)
     port: Optional[int] = Field(default=None, ge=1, le=65535)
-    expected_ip: str = Field(default="", max_length=45)
+    expected_ip: str = Field(default="", max_length=190)     # the expected value for any record type
+    record_type: Literal["IP", "MX", "CNAME", "TXT"] = "IP"
     interval_seconds: int = Field(default=60, ge=30, le=86400)
 
 
@@ -32,7 +33,10 @@ def _target(payload, user):
     expected = payload.expected_ip.strip()
     if payload.kind == "tcp" and not payload.port:
         raise HTTPException(400, "A TCP monitor needs a port")
-    if expected:
+    record = payload.kind == "dns" and payload.record_type != "IP"
+    if record and not expected:
+        raise HTTPException(400, f"Enter the expected {payload.record_type} value")
+    if expected and not record:
         try:
             ipaddress.ip_address(expected)
         except ValueError:
@@ -44,6 +48,8 @@ def _target(payload, user):
     except BlockedTarget as e:
         raise HTTPException(400, f"This address is not allowed: {e}")
     url = f"tcp://{host}:{payload.port}" if payload.kind == "tcp" else f"dns://{host}"
+    if record:
+        return url, f"{payload.record_type} {expected}"
     return url, (expected or None) if payload.kind == "dns" else None
 
 

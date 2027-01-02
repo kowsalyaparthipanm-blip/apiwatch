@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import {
   apiFetch, getAllIncidents, getIncidentStats, getRules, createRule, toggleRule, deleteRule, setRuleChannels,
 } from '../lib/api'
+import RuleTargets from '../components/RuleTargets'
 import { fmtDuration, timeAgo } from '../lib/format'
 
 const FILTERS = [
@@ -246,6 +247,7 @@ export default function UserIncidents() {
                       onClick={() => run(() => setRuleChannels(r.id, { webhook_enabled: !r.webhook_enabled }))}>
                       {r.webhook_enabled ? 'On' : 'Off'}
                     </button>
+                    {r.webhook_enabled && <RuleTargets rule={r} />}
                   </td>
                   <td>
                     <select className="field" style={{ minWidth: 130 }} value={r.remind_every_minutes || 0}

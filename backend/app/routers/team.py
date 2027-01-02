@@ -7,6 +7,7 @@ import hashlib
 import os
 import secrets
 from datetime import datetime, timedelta, timezone
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -47,8 +48,8 @@ def overview(db: Session = Depends(get_db), user: User = Depends(get_current_use
     mine = db.query(TeamMember).filter(TeamMember.owner_id == user.id).order_by(TeamMember.id)
     shared = (db.query(TeamMember, User).join(User, User.id == TeamMember.owner_id)
               .filter(TeamMember.member_id == user.id, User.is_active.is_(True)))
-    return {"members": [{"id": m.id, "email": m.email, "accepted": m.member_id is not None} for m in mine],
-            "shared_with_me": [{"id": m.id, "owner_id": o.id, "owner": o.email} for m, o in shared]}
+    return {"members": [{"id": m.id, "email": m.email, "accepted": m.member_id is not None, "role": m.role} for m in mine],
+            "shared_with_me": [{"id": m.id, "owner_id": o.id, "owner": o.email, "role": m.role} for m, o in shared]}
 
 
 @router.post("", status_code=201)
@@ -118,6 +119,65 @@ def shared_monitors(owner_id: int, db: Session = Depends(get_db), user: User = D
     down = {i for (i,) in db.query(Incident.api_id).filter(Incident.api_id.in_(ids),
                                                            Incident.resolved_at.is_(None))}
     # an explicit list of fields: no URL, headers, keyword or error text
-    return [{"name": a.name, "type": a.check_type or "http", "active": a.is_active, "open_incident": a.id in down,
+    return [{"id": a.id, "name": a.name, "type": a.check_type or "http", "active": a.is_active, "open_incident": a.id in down,
              "uptime_24h": round(stats[a.id][1] / stats[a.id][0] * 100, 2) if a.id in stats else None}
             for a in apis]
+
+
+@router.get("/shared/{owner_id}/{api_id}")
+def shared_detail(owner_id: int, api_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    allowed = (db.query(TeamMember.id).join(User, User.id == TeamMember.owner_id)
+               .filter(TeamMember.owner_id == owner_id, TeamMember.member_id == user.id,
+                       User.is_active.is_(True)).first())
+    api = db.get(MonitoredAPI, api_id)
+    if not allowed or not api or api.user_id != owner_id:
+        raise HTTPException(404, "Not found")
+    since = datetime.now(timezone.utc) - timedelta(days=1)
+    hour = func.date_trunc("hour", CheckResult.time)
+    points = (db.query(hour, func.avg(CheckResult.response_time_ms))
+              .filter(CheckResult.api_id == api_id, CheckResult.time > since).group_by(hour).order_by(hour))
+    incidents = (db.query(Incident).filter(Incident.api_id == api_id)
+                 .order_by(Incident.started_at.desc()).limit(20))
+    # times only: reasons and notes can contain response text
+    return {"points": [{"time": h, "ms": round(v) if v is not None else None} for h, v in points],
+            "incidents": [{"started_at": i.started_at, "resolved_at": i.resolved_at} for i in incidents]}
+
+
+class RoleIn(BaseModel):
+    role: Literal["viewer", "editor"]
+
+
+@router.put("/{row_id}/role")
+def set_role(row_id: int, payload: RoleIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    row = db.get(TeamMember, row_id)
+    if not row or row.owner_id != user.id:
+        raise HTTPException(404, "Not found")
+    row.role = payload.role
+    log_action(db, user.email, "TEAM_ROLE_CHANGED", f"{row.email}: {payload.role}")
+    db.commit()
+    return {"role": row.role}
+
+
+class EditorChange(BaseModel):
+    model_config = {"extra": "forbid"}          # nothing but these two fields, ever
+    name: Optional[str] = Field(default=None, min_length=1, max_length=100)
+    is_active: Optional[bool] = None
+
+
+@router.patch("/shared/{owner_id}/{api_id}")
+def editor_change(owner_id: int, api_id: int, payload: EditorChange, db: Session = Depends(get_db),
+                  user: User = Depends(get_current_user)):
+    allowed = (db.query(TeamMember.id).join(User, User.id == TeamMember.owner_id)
+               .filter(TeamMember.owner_id == owner_id, TeamMember.member_id == user.id,
+                       TeamMember.role == "editor", User.is_active.is_(True)).first())
+    api = db.get(MonitoredAPI, api_id)
+    if not allowed or not api or api.user_id != owner_id:
+        raise HTTPException(404, "Not found")
+    if payload.name and payload.name.strip():
+        api.name = payload.name.strip()
+    if payload.is_active is not None:
+        api.is_active = payload.is_active
+    log_action(db, user.email, "TEAM_EDITOR_CHANGE", f"monitor {api.id} of user {owner_id}")
+    db.commit()
+    return {"id": api.id, "name": api.name, "active": api.is_active}
+

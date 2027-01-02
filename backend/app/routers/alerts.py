@@ -38,6 +38,7 @@ class RuleIn(BaseModel):
 class RuleOut(RuleIn):
     id: int
     is_active: bool
+    channel_ids: Optional[list[int]] = None
 
     class Config:
         from_attributes = True
@@ -99,6 +100,27 @@ def set_channels(rule_id: int, data: ChannelsIn, db: Session = Depends(get_db),
     for key, value in data.model_dump(exclude_unset=True).items():
         if value is not None:
             setattr(rule, key, value)
+    db.commit()
+    db.refresh(rule)
+    return rule
+
+
+class TargetsIn(BaseModel):
+    channel_ids: Optional[list[int]] = Field(default=None, max_length=5)
+
+
+@router.put("/rules/{rule_id}/targets", response_model=RuleOut)
+def set_targets(rule_id: int, data: TargetsIn, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    rule = db.get(models.AlertRule, rule_id)
+    if not rule:
+        raise HTTPException(404, "Rule not found")
+    api = _own_api(db, rule.api_id, user)
+    if data.channel_ids is not None:
+        mine = {r[0] for r in db.query(models.NotificationChannel.id).filter(
+            models.NotificationChannel.user_id == api.user_id)}
+        if not set(data.channel_ids) <= mine:
+            raise HTTPException(404, "Channel not found")
+    rule.channel_ids = data.channel_ids
     db.commit()
     db.refresh(rule)
     return rule

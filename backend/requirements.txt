@@ -11,3 +11,4 @@ cryptography
 tzdata
 segno
 reportlab
+dnspython

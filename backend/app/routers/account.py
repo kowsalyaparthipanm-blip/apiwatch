@@ -1,9 +1,12 @@
 """Login history, data export and account deletion for the signed-in user."""
+import hashlib
+import hmac
 import json
+import os
 import re
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -11,12 +14,16 @@ from sqlalchemy.orm import Session
 from ..audit import log_action
 from ..auth import get_current_user, verify_password
 from ..database import SessionLocal, get_db
+from ..emailer import send_email
+from ..usersessions import ua_label
 from ..models import (AlertRule, AuditLog, CheckResult, Incident, MaintenanceWindow, MonitoredAPI,
-                      User, UserNotification)
+                      User, UserNotification,
+                      UserSession)
 from ..ratelimit import allow
 from ..totp import check_second_factor
 
 router = APIRouter(prefix="/me/account", tags=["account"])
+public = APIRouter(prefix="/public", tags=["public"])
 GRACE_DAYS = 7
 _SECRET = re.compile(r"_enc$|_hash|token|secret|slug|webhook_url|password|headers|status_logo$")
 
@@ -32,15 +39,48 @@ def _row(obj):
     return {c.name: getattr(obj, c.key) for c in obj.__table__.columns if not _SECRET.search(c.name)}
 
 
+def _device(sessions, log):
+    """Matches a successful login to the session created at the same moment."""
+    if log.result and "fail" in log.result.lower():
+        return None
+    for s in sessions:
+        if s.ip == log.ip and s.created_at and abs((s.created_at - log.created_at).total_seconds()) < 5:
+            return ua_label(s.user_agent)
+    return None
+
+
+def _sign(user) -> str:
+    msg = f"cancel-delete:{user.id}:{int(user.deletion_at.timestamp())}".encode()
+    return hmac.new(os.environ["SECRET_KEY"].encode(), msg, hashlib.sha256).hexdigest()
+
+
+class CancelLink(BaseModel):
+    id: int = Field(ge=1, le=2_000_000_000)
+    sig: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+@public.post("/cancel-deletion")
+def cancel_by_link(payload: CancelLink, request: Request, db: Session = Depends(get_db)):
+    _limit(f"cancel:{request.client.host if request.client else '?'}", 10, 600)
+    user = db.get(User, payload.id)
+    if not user or not user.deletion_at or not hmac.compare_digest(_sign(user), payload.sig):
+        raise HTTPException(404, "This link is not valid any more")
+    user.deletion_at = None
+    log_action(db, user.email, "ACCOUNT_DELETE_CANCELLED", None)
+    db.commit()
+    return {"ok": True}
+
+
 @router.get("")
 def overview(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     q = db.query(AuditLog).filter(AuditLog.actor == user.email, AuditLog.action.like("LOGIN%"))
     if user.created_at:
         q = q.filter(AuditLog.created_at >= user.created_at)    # not a previous owner of this email
     rows = q.order_by(AuditLog.id.desc()).limit(50)
+    sessions = db.query(UserSession).filter(UserSession.user_id == user.id).all()
     return {"deletion_at": user.deletion_at, "needs_code": bool(user.totp_enabled),
             "can_delete": user.role != "admin",
-            "logins": [{"time": r.created_at, "ip": r.ip, "event": r.action, "result": r.result} for r in rows]}
+            "logins": [{"device": _device(sessions, r), "time": r.created_at, "ip": r.ip, "event": r.action, "result": r.result} for r in rows]}
 
 
 @router.get("/export")
@@ -80,6 +120,10 @@ def request_delete(payload: DeleteIn, db: Session = Depends(get_db), user: User 
     user.deletion_at = datetime.now(timezone.utc) + timedelta(days=GRACE_DAYS)
     log_action(db, user.email, "ACCOUNT_DELETE_REQUESTED", None)
     db.commit()
+    base = os.getenv("FRONTEND_URL", "http://localhost:5173").rstrip("/")
+    send_email(user.email, "[APIWatch] Your account will be deleted",
+               f"Deletion is planned for {user.deletion_at:%d %b %Y %H:%M} UTC.\n"
+               f"To keep your account, open:\n{base}/cancel-deletion#{user.id}.{_sign(user)}")
     return {"deletion_at": user.deletion_at}
 
 

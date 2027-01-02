@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from .. import chat_channel
 from ..audit import client_ip, log_action
 from ..auth import create_token, get_current_user
 from ..database import get_db
@@ -114,7 +115,7 @@ def onboarding(db: Session = Depends(get_db), user: User = Depends(get_current_u
     steps = [
         {"key": "api", "title": "Add your first API", "done": n_apis > 0, "link": "/apis"},
         {"key": "rule", "title": "Create an alert rule", "done": n_rules > 0, "link": "/incidents"},
-        {"key": "channel", "title": "Get alerts in Slack or Discord", "done": bool(user.notify_webhook_url),
+        {"key": "channel", "title": "Get alerts in Slack or Discord", "done": chat_channel.find(db, user.id) is not None,
          "link": "/profile", "optional": True},
         {"key": "status", "title": "Share a public status page", "done": bool(user.status_slug),
          "link": "/status-page", "optional": True},

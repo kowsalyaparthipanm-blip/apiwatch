@@ -3,8 +3,9 @@ import { updateNetworkMonitor, prettyError } from '../lib/api'
 
 export default function NetworkSettings({ api }) {
   const [, host = '', port = ''] = api.url.match(/^[a-z]+:\/\/([^:]+)(?::(\d+))?$/) || []
+  const [, recordType, recordValue] = (api.keyword || '').match(/^(MX|CNAME|TXT) (.*)$/) || []
   const [f, setF] = useState({
-    name: api.name, host, port, expected_ip: api.keyword || '', interval_seconds: api.interval_seconds,
+    name: api.name, host, port, expected_ip: recordValue ?? api.keyword ?? '', record_type: recordType || 'IP', interval_seconds: api.interval_seconds,
     timeout_seconds: api.timeout_seconds || '', sla_target: api.sla_target || '',
   })
   const [note, setNote] = useState('')
@@ -29,7 +30,13 @@ export default function NetworkSettings({ api }) {
     <article className="card card-teal flex flex-col gap-3" style={{ padding: 20, maxWidth: 420 }}>
       {field('name', 'Name')}
       {field('host', 'Host')}
-      {api.check_type === 'tcp' ? field('port', 'Port', 'number') : field('expected_ip', 'Expected IP (optional)')}
+      {api.check_type === 'tcp' ? field('port', 'Port', 'number') : <>
+        <select className="field" style={{ width: 120 }} aria-label="Record type" value={f.record_type}
+            onChange={(e) => setF({ ...f, record_type: e.target.value })}>
+            {['IP', 'MX', 'CNAME', 'TXT'].map((t) => <option key={t}>{t}</option>)}
+          </select>
+        {field('expected_ip', f.record_type === 'IP' ? 'Expected IP (optional)' : 'Expected value')}
+      </>}
       {field('interval_seconds', 'Interval (seconds)', 'number')}
       {field('timeout_seconds', 'Timeout (seconds)', 'number')}
       {field('sla_target', 'SLA goal (%)', 'number')}

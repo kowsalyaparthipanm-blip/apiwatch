@@ -5,6 +5,7 @@ import {
 } from 'recharts'
 import { addIncidentUpdate, deleteIncidentUpdate, getIncidentDetail, prettyError } from '../lib/api'
 import { fmtDuration } from '../lib/format'
+import AiSummary from '../components/AiSummary'
 
 const KIND = {
   opened: { icon: 'report', color: 'var(--err-fg)', label: 'Incident opened' },
@@ -95,6 +96,8 @@ export default function UserIncidentDetail() {
           {' '}<Link to={`/apis/${inc.api_id}`} className="underline">Open the API</Link>
         </p>
       </section>
+
+      <AiSummary key={id} incidentId={id} />
 
       <article className="card card-teal flex flex-col gap-3" style={{ padding: 24 }}>
         <h2 className="font-semibold">Response time around the incident</h2>

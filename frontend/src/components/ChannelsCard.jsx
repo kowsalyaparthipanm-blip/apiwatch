@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { listChannels, addChannel, toggleChannel, removeChannel, testChannel, prettyError } from '../lib/api'
 
-const NAMES = { teams: 'Microsoft Teams', telegram: 'Telegram', webhook: 'Generic webhook' }
+const NAMES = { slack: 'Slack', discord: 'Discord', teams: 'Microsoft Teams', telegram: 'Telegram', webhook: 'Generic webhook' }
 
 export default function ChannelsCard() {
   const [list, setList] = useState([])
@@ -36,7 +36,7 @@ export default function ChannelsCard() {
       </header>
       <div className="flex flex-wrap items-center gap-3">
         <select className="field" style={{ width: 180 }} aria-label="Channel type" value={kind} onChange={(e) => setKind(e.target.value)}>
-          {Object.entries(NAMES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          {Object.entries(NAMES).filter(([k]) => k !== 'slack' && k !== 'discord').map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </select>
         {kind === 'telegram'
           ? <>{input('bot_token', 'Bot token', 'password')}{input('chat_id', 'Chat id')}</>

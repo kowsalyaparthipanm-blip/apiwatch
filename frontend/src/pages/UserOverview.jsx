@@ -5,6 +5,7 @@ import {
 } from '../lib/api'
 import { getStatus, STATUS, RISK_PILL } from '../lib/apiStatus'
 import { fmtDuration, timeAgo } from '../lib/format'
+import AttentionCard from '../components/AttentionCard'
 import OnboardingCard from '../components/OnboardingCard'
 
 function Metric({ label, value, note, accent, color }) {
@@ -81,6 +82,8 @@ export default function UserOverview() {
       </section>
 
       <OnboardingCard />
+
+      <AttentionCard />
 
       {error && <p style={{ color: 'var(--err-fg)' }}>Error: {error}</p>}
       {!apis && !error && <p className="muted">Loading...</p>}

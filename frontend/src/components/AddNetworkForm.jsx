@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { createNetworkMonitor, prettyError } from '../lib/api'
 
-const EMPTY = { name: '', kind: 'tcp', host: '', port: '', expected_ip: '', interval_seconds: 60 }
+const EMPTY = { name: '', kind: 'tcp', host: '', port: '', expected_ip: '', record_type: 'IP', interval_seconds: 60 }
 
 export default function AddNetworkForm({ onAdded }) {
   const [f, setF] = useState(EMPTY)
@@ -34,7 +34,13 @@ export default function AddNetworkForm({ onAdded }) {
         {input('host', 'Host, e.g. db.example.com', { required: true })}
         {f.kind === 'tcp'
           ? input('port', 'Port', { required: true, type: 'number', min: 1, max: 65535 })
-          : input('expected_ip', 'Expected IP (optional)')}
+          : <>
+          <select className="field" style={{ width: 120 }} aria-label="Record type" value={f.record_type}
+            onChange={(e) => setF({ ...f, record_type: e.target.value })}>
+            {['IP', 'MX', 'CNAME', 'TXT'].map((t) => <option key={t}>{t}</option>)}
+          </select>
+          {input('expected_ip', f.record_type === 'IP' ? 'Expected IP (optional)' : 'Expected value', { required: f.record_type !== 'IP' })}
+        </>}
         {input('interval_seconds', 'Interval (seconds)', { type: 'number', min: 30, max: 86400 })}
         <button className="btn-primary" disabled={busy}>Add monitor</button>
       </div>

@@ -70,7 +70,7 @@ def run_reminders():
             minutes = max(1, int((now - _aware(inc.started_at)).total_seconds() // 60))
             text = f"[APIWatch] REMINDER {n}/{MAX_REMINDERS}: {label} - incident still open after {minutes} min. {inc.reason or ''}"
             if rule.webhook_enabled:
-                notify_user(owner, text[:400])
+                notify_user(owner, text[:400], rule.channel_ids)
             if rule.email_enabled:
                 send_email(owner.email, f"[APIWatch] REMINDER: {label} is still having problems",
                            f"{inc.reason or label}\n\nThis incident has been open for {minutes} minutes.\n"

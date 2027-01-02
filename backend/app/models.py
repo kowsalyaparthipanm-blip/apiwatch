@@ -53,6 +53,10 @@ class User(Base):
     status_slug = Column(String, unique=True, index=True, nullable=True)
     status_title = Column(String, nullable=True)
     status_footer = Column(String(200), nullable=True)
+    oncall_order = Column(JSON(none_as_null=True), nullable=True)   # user ids in paging order
+    oncall_minutes = Column(Integer, nullable=True)
+    oncall_rotate_days = Column(Integer, nullable=True)
+    oncall_since = Column(DateTime(timezone=True), nullable=True)
     sla_email = Column(Boolean, nullable=True)
     sla_email_month = Column(String(7), nullable=True)
     status_days = Column(Integer, nullable=True)
@@ -90,6 +94,7 @@ class MonitoredAPI(Base):
     # SLA goal in percent (NULL = 99.9)
     sla_target = Column(Float, nullable=True)
     public_description = Column(String(200), nullable=True)
+    tags = Column(JSON(none_as_null=True), nullable=True)     # short labels, owner only
     # shown on the owner's public status page (opt-in)
     is_public = Column(Boolean, nullable=False, default=False, server_default="false")
     # custom request: headers and body are stored encrypted (see secrets_box.py).
@@ -146,6 +151,7 @@ class AlertRule(Base):
     consecutive = Column(Integer, nullable=False, default=3)
     email_enabled = Column(Boolean, default=True)
     webhook_enabled = Column(Boolean, nullable=False, default=True, server_default="true")
+    channel_ids = Column(JSON(none_as_null=True), nullable=True)   # None = all channels
     # repeat reminders while an incident stays open (minutes, NULL or 0 = off)
     remind_every_minutes = Column(Integer, nullable=True)
     is_active = Column(Boolean, default=True)
@@ -340,6 +346,7 @@ class TeamMember(Base):
     owner_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
     member_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=True)
     email = Column(String(200), nullable=False)
+    role = Column(String(10), nullable=False, default="viewer", server_default="viewer")
     token_hash = Column(String(64), unique=True, nullable=True)
     expires_at = Column(DateTime(timezone=True), nullable=False)
 
@@ -369,3 +376,9 @@ class DomainWatch(Base):
     checked_at = Column(DateTime(timezone=True), nullable=True)
     warned_days = Column(Integer, nullable=True)
     error = Column(String, nullable=True)
+
+
+class OncallPage(Base):
+    __tablename__ = "oncall_pages"
+    incident_id = Column(Integer, ForeignKey("incidents.id", ondelete="CASCADE"), primary_key=True)
+    step = Column(Integer, primary_key=True)

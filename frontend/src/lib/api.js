@@ -439,3 +439,21 @@ export const removeDomain = (id) => apiFetch(`/me/domains/${id}`, { method: 'DEL
 export const updateNetworkMonitor = (id, body) => apiFetch(`/network-monitors/${id}`, jsonOpts('PUT', body)).then(parse)
 export const getSlaEmail = () => apiFetch('/me/sla-report/email').then(parse)
 export const setSlaEmail = (enabled) => apiFetch('/me/sla-report/email', jsonOpts('PUT', { enabled })).then(parse)
+
+export const setRuleTargets = (id, channel_ids) => apiFetch(`/alerts/rules/${id}/targets`, jsonOpts('PUT', { channel_ids })).then(parse)
+export const getSharedDetail = (owner, id) => apiFetch(`/me/team/shared/${owner}/${id}`).then(parse)
+export const cancelByLink = (body) => publicPost('/public/cancel-deletion', body)
+
+export const getAttention = () => apiFetch('/me/dashboard/attention').then(parse)
+export const setBulkGroup = (ids, group_name) => apiFetch('/me/dashboard/group', jsonOpts('PUT', { ids, group_name })).then(parse)
+export const getCompare = (ids, span) => apiFetch(`/me/dashboard/compare?span=${span}&${ids.map((i) => `ids=${i}`).join('&')}`).then(parse)
+export const importMonitors = (rows) => postLimited('/me/dashboard/import', { rows })
+
+export const getTagged = () => apiFetch('/me/dashboard/monitors').then(parse)
+export const setTags = (ids, tags) => apiFetch('/me/dashboard/tags', jsonOpts('PUT', { ids, tags })).then(parse)
+
+export const bulkAction = (ids, action) => apiFetch('/me/dashboard/bulk', jsonOpts('POST', { ids, action })).then(parse)
+export const setMemberRole = (id, role) => apiFetch(`/me/team/${id}/role`, jsonOpts('PUT', { role })).then(parse)
+export const editShared = (owner, id, body) => apiFetch(`/me/team/shared/${owner}/${id}`, jsonOpts('PATCH', body)).then(parse)
+
+export const getIncidentSummary = (id) => postLimited(`/me/incidents/${id}/summary`)

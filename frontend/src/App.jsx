@@ -9,6 +9,7 @@ import Landing from './pages/Landing'
 import Profile from './pages/Profile'
 import ForgotPassword from './pages/ForgotPassword'
 import ResetPassword from './pages/ResetPassword'
+import CancelDeletion from './pages/CancelDeletion'
 import AdminOverview from './pages/AdminOverview'
 import AdminUsers from './pages/AdminUsers'
 import AdminApis from './pages/AdminApis'
@@ -61,6 +62,7 @@ export default function App() {
     <Routes>
       <Route path="/login" element={<PublicOnly><Login /></PublicOnly>} />
       <Route path="/forgot-password" element={<ForgotPassword />} />
+      <Route path="/cancel-deletion" element={<CancelDeletion />} />
       <Route path="/reset-password" element={<ResetPassword />} />
 
       <Route path="/" element={<Home />} />

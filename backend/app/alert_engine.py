@@ -66,7 +66,7 @@ def evaluate_rules(db: Session, api: models.MonitoredAPI):
             db.commit()
             notify(db, "incident", f"[APIWatch] ALERT: {reason}\nURL: {api.url}")
             if rule.webhook_enabled and not quiet:
-                notify_user(owner, f"[APIWatch] ALERT: {reason}")
+                notify_user(owner, f"[APIWatch] ALERT: {reason}", rule.channel_ids)
             _bell(db, api, "incident", f"Incident: {label}", reason, f"/incidents/{inc.id}")
             if rule.email_enabled and owner and not quiet:
                 send_email(
@@ -82,7 +82,7 @@ def evaluate_rules(db: Session, api: models.MonitoredAPI):
             db.commit()
             notify(db, "incident", f"[APIWatch] RECOVERED: {label} is healthy again.\nURL: {api.url}")
             if rule.webhook_enabled and not quiet:
-                notify_user(owner, f"[APIWatch] RECOVERED: {label} is healthy again.")
+                notify_user(owner, f"[APIWatch] RECOVERED: {label} is healthy again.", rule.channel_ids)
             _bell(db, api, "recovered", f"Recovered: {label}", "Healthy again.", f"/incidents/{open_inc.id}")
             if rule.email_enabled and owner and not quiet:
                 send_email(

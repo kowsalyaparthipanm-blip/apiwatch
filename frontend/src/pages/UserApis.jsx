@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom'
 import AddApiForm from '../components/AddApiForm'
 import AddHeartbeatForm from '../components/AddHeartbeatForm'
 import AddNetworkForm from '../components/AddNetworkForm'
+import MonitorTools from '../components/MonitorTools'
+import FindMonitors from '../components/FindMonitors'
 import { describeTarget } from '../lib/target'
 import { apiFetch, getQuota } from '../lib/api'
 
@@ -65,6 +67,10 @@ export default function UserApis() {
       <AddHeartbeatForm onAdded={() => { load(); loadQuota() }} />
 
       <AddNetworkForm onAdded={() => { load(); loadQuota() }} />
+
+      <FindMonitors />
+
+      <MonitorTools onChanged={() => { load(); loadQuota() }} />
 
       {error && <p style={{ color: 'var(--err-fg)' }}>{error}</p>}
 

@@ -31,10 +31,10 @@ export default function AccountCard() {
       <h2 className="font-semibold">Login history and your data</h2>
       <div style={{ overflow: 'auto', maxHeight: 260 }}>
         <table className="tbl">
-          <thead><tr><th>Time</th><th>IP</th><th>Event</th><th>Result</th></tr></thead>
+          <thead><tr><th>Time</th><th>IP</th><th>Device</th><th>Event</th><th>Result</th></tr></thead>
           <tbody>
             {info.logins.map((l, i) => (
-              <tr key={i}><td>{when(l.time)}</td><td className="mono">{l.ip || '-'}</td><td>{l.event}</td><td>{l.result}</td></tr>
+              <tr key={i}><td>{when(l.time)}</td><td className="mono">{l.ip || '-'}</td><td>{l.device || '-'}</td><td>{l.event}</td><td>{l.result}</td></tr>
             ))}
           </tbody>
         </table>

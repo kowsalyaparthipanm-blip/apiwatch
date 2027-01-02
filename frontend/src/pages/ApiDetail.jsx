@@ -211,7 +211,7 @@ export default function ApiDetail() {
         </div>
 
         <div role="tablist" className="seg self-start md:self-auto" style={{ background: 'var(--surface)' }}>
-          {TABS.map((t) => (
+          {TABS.filter((t) => !(t.key === 'insights' && api && isHeartbeat(api))).map((t) => (
             <button
               key={t.key}
               role="tab"

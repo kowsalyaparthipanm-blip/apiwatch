@@ -84,19 +84,12 @@ def send(url: str, text: str):
         return False, "Could not reach the webhook"
 
 
-def notify_user(user, text: str):
+def notify_user(user, text: str, channel_ids=None):
     """Fire-and-forget, so the checker loop never waits on Slack or Discord."""
-    _notify_channels(user, text)
-    url = getattr(user, "notify_webhook_url", None)
-    if not url:
-        return
-    try:
-        _pool.submit(send, url, text)
-    except Exception:
-        log.exception("User webhook queue failed")
+    _notify_channels(user, text, channel_ids)
 
 
-def _notify_channels(user, text: str):
+def _notify_channels(user, text: str, channel_ids=None):
     """Teams, Telegram and generic webhook channels. Never breaks the caller."""
     from .channels import deliver
     from .models import NotificationChannel
@@ -107,6 +100,7 @@ def _notify_channels(user, text: str):
         rows = db.query(NotificationChannel.id).filter(
             NotificationChannel.user_id == user.id, NotificationChannel.enabled.is_(True))
         for (cid,) in rows.all():
-            _pool.submit(deliver, cid, text)
+            if channel_ids is None or cid in channel_ids:
+                _pool.submit(deliver, cid, text)
     except Exception:
         log.exception("Channel queue failed")

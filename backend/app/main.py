@@ -9,6 +9,10 @@ from sqlalchemy import text
 
 from .database import engine, Base
 from . import models
+from . import chat_channel
+from .database import SessionLocal
+from .routers import ai_summary
+from .routers import oncall
 from .routers import tokens
 from .routers import netmonitors
 from .routers import status_branding
@@ -16,6 +20,7 @@ from .routers import sla_report
 from .routers import team
 from .routers import subscribers
 from .routers import domains
+from .routers import dashboard
 from .routers import account as account_routes
 from .routers import channels as channel_routes
 from .routers import (
@@ -127,6 +132,13 @@ async def lifespan(app: FastAPI):
                 # advanced check settings, SLA goal, public status page, user webhook
                 "ALTER TABLE monitored_apis ADD COLUMN IF NOT EXISTS expected_status INTEGER",
                 "ALTER TABLE monitored_apis ADD COLUMN IF NOT EXISTS keyword VARCHAR",
+                "ALTER TABLE users ADD COLUMN IF NOT EXISTS oncall_order JSON",
+                "ALTER TABLE users ADD COLUMN IF NOT EXISTS oncall_minutes INTEGER",
+                "ALTER TABLE users ADD COLUMN IF NOT EXISTS oncall_rotate_days INTEGER",
+                "ALTER TABLE users ADD COLUMN IF NOT EXISTS oncall_since TIMESTAMPTZ",
+                "ALTER TABLE team_members ADD COLUMN IF NOT EXISTS role VARCHAR(10) NOT NULL DEFAULT 'viewer'",
+                "ALTER TABLE monitored_apis ADD COLUMN IF NOT EXISTS tags JSON",
+                "ALTER TABLE alert_rules ADD COLUMN IF NOT EXISTS channel_ids JSON",
                 "ALTER TABLE users ADD COLUMN IF NOT EXISTS sla_email BOOLEAN",
                 "ALTER TABLE users ADD COLUMN IF NOT EXISTS sla_email_month VARCHAR(7)",
                 "ALTER TABLE users ADD COLUMN IF NOT EXISTS status_footer VARCHAR(200)",
@@ -195,6 +207,8 @@ async def lifespan(app: FastAPI):
             if moved:
                 logger.warning("Encrypted the saved request headers of %s API(s).", moved)
 
+        with SessionLocal() as db:
+            chat_channel.migrate(db)
         # Start scheduler
         start_scheduler()
 
@@ -278,6 +292,12 @@ async def lifespan(app: FastAPI):
                 {"hours": 6},
                 "monthly_sla_email",
             ),
+            (
+                oncall.run_oncall,
+                "interval",
+                {"minutes": 1},
+                "oncall",
+            ),
         ]
 
         for job_func, trigger, options, job_id in jobs:
@@ -345,6 +365,7 @@ app.include_router(tokens.manage)
 app.include_router(tokens.v1)
 app.include_router(channel_routes.router)
 app.include_router(account_routes.router)
+app.include_router(account_routes.public)
 app.include_router(netmonitors.router)
 app.include_router(status_branding.router)
 app.include_router(status_branding.public)
@@ -352,6 +373,9 @@ app.include_router(sla_report.router)
 app.include_router(team.router)
 app.include_router(subscribers.router)
 app.include_router(domains.router)
+app.include_router(dashboard.router)
+app.include_router(ai_summary.router)
+app.include_router(oncall.router)
 app.include_router(metrics.router)
 app.include_router(metrics.summary_router)
 app.include_router(admin.router)
